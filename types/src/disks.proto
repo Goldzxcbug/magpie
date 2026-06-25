@@ -63,6 +63,16 @@ message Disk {
   optional string world_wide_name = 17;
   optional uint64 rotation_rate = 18;
   required uint64 sector_size = 19;
+
+  map<string, PartitionInfo> partitions = 20;
+}
+
+message PartitionInfo {
+  required string devname = 1;
+  optional uint64 size = 2;
+  optional uint64 used = 3;
+  optional string filesystem = 4;
+  repeated string mountpoints = 5;
 }
 
 message SmartData {

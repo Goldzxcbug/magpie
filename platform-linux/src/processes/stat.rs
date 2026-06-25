@@ -69,13 +69,8 @@ pub fn parse_stat_file(stat_file_content: &str) -> Option<[&str; 52]> {
     output[1] = &stat_file_content[first_paren + 1..last_paren];
 
     let rest = &stat_file_content[last_paren + 1..];
-    let mut part_index = 2;
-    for entry in rest.split_whitespace() {
-        if part_index >= output.len() {
-            break;
-        }
+    for (part_index, entry) in (2..).zip(rest.split_whitespace()).take(output.len() - 2) {
         output[part_index] = entry;
-        part_index += 1;
     }
 
     Some(output)

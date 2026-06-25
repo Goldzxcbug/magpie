@@ -1,4 +1,26 @@
+/* src/disks/disk_wrapper.rs
+ *
+ * Copyright 2026 Mission Center Developers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+use std::collections::HashMap;
 use std::fmt::Write;
+use std::path::Path;
 
 use arrayvec::ArrayString;
 use glob::glob;
@@ -9,14 +31,37 @@ use udisks2::filesystem::FilesystemProxy;
 use udisks2::partition::PartitionProxy;
 use udisks2::partitiontable::PartitionTableProxy;
 use udisks2::{Client, Object};
+use uucore::fsext::{statfs, FsUsage, MountInfo};
 use zbus::proxy::PropertyStream;
 use zbus::zvariant::OwnedObjectPath;
 
-use magpie_platform::disks::Disk;
+use magpie_platform::disks::{Disk, PartitionInfo};
 
 use crate::disks::stats::Stats;
 use crate::disks::util;
 use crate::util::{read_i64, read_u64, stream_has_contents};
+
+#[macro_export]
+macro_rules! poll_wrapper {
+    ($base_obj_option: expr, $stream_option: expr, $cached_function_call: ident, $function_call: ident) => {
+        if let Some(base_obj) = $base_obj_option.as_ref() {
+            if let Some(ref mut stream) = $stream_option {
+                match stream_has_contents(stream).await {
+                    Some(Ok(value)) => Some(value),
+                    Some(Err(_)) => base_obj.$function_call().await.ok(),
+                    None => match base_obj.$cached_function_call() {
+                        Ok(value) => value,
+                        Err(_) => base_obj.$function_call().await.ok(),
+                    },
+                }
+            } else {
+                base_obj.$function_call().await.ok()
+            }
+        } else {
+            None
+        }
+    };
+}
 
 /// Just contains all the PropertyStream's to declutter the DiskWrapper struct
 #[derive(Default)]
@@ -95,12 +140,56 @@ impl StreamListener {
 
 #[derive(Default)]
 pub struct PartitionGrouper {
+    pub devname: String,
+    pub encrypted_devname: Option<String>,
     pub partition_object: Option<PartitionProxy<'static>>,
     pub partition_size_stream: Option<PropertyStream<'static, u64>>,
     pub filesystem_object: Option<FilesystemProxy<'static>>,
     pub filesystem_size_stream: Option<PropertyStream<'static, u64>>,
     pub block_object: Option<BlockProxy<'static>>,
     pub block_size_stream: Option<PropertyStream<'static, u64>>,
+    // encrypted "partitions" backed by virtual devs should not be counted
+    pub count_to_formatted: bool,
+}
+
+impl PartitionGrouper {
+    pub fn update_partitions(&mut self, mounts_info: &[MountInfo]) -> Option<PartitionInfo> {
+        let mount_info = mounts_info.first()?;
+
+        let stat_path = if mount_info.mount_dir.is_empty() {
+            mount_info.dev_name.clone().into()
+        } else {
+            mount_info.mount_dir.clone()
+        };
+
+        let usage = statfs(&stat_path).map(FsUsage::new).ok();
+
+        // big thanks to https://github.com/uutils/coreutils/blob/6e422b728e902c263107cec5af31d70eba991ac8/src/uu/df/src/table.rs#L159
+        let (size, used) = usage
+            .map(|stat| {
+                (
+                    stat.blocks * stat.blocksize,
+                    stat.blocksize * stat.blocks.saturating_sub(stat.bfree),
+                )
+            })
+            .unzip();
+
+        let mut mountpoints = mounts_info
+            .iter()
+            .map(|mi| mi.mount_dir.to_string_lossy().to_string())
+            .collect::<Vec<_>>();
+
+        // shortest mountpoint is probably the most important. this is probably cheap for any reasonable disk setup.
+        mountpoints.sort_by_key(String::len);
+
+        Some(PartitionInfo {
+            devname: self.devname.clone(),
+            filesystem: Some(mount_info.fs_type.clone()),
+            mountpoints,
+            size,
+            used,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -116,28 +205,9 @@ pub struct DiskWrapper {
     pub partition_groups: Vec<PartitionGrouper>,
     pub is_system: bool,
     stream_listeners: StreamListener,
-}
 
-#[macro_export]
-macro_rules! poll_wrapper {
-    ($base_obj_option: expr, $stream_option: expr, $cached_function_call: ident, $function_call: ident) => {
-        if let Some(base_obj) = $base_obj_option.as_ref() {
-            if let Some(ref mut stream) = $stream_option {
-                match stream_has_contents(stream).await {
-                    Some(Ok(value)) => Some(value),
-                    Some(Err(_)) => base_obj.$function_call().await.ok(),
-                    None => match base_obj.$cached_function_call() {
-                        Ok(value) => value,
-                        Err(_) => base_obj.$function_call().await.ok(),
-                    },
-                }
-            } else {
-                base_obj.$function_call().await.ok()
-            }
-        } else {
-            None
-        }
-    };
+    pub disk: Disk,
+    pub stats: Stats,
 }
 
 impl DiskWrapper {
@@ -154,6 +224,9 @@ impl DiskWrapper {
             partition_groups: Vec::new(),
             is_system: false,
             stream_listeners: Default::default(),
+
+            disk: Default::default(),
+            stats: Default::default(),
         };
 
         // Initialize the wrapper with data from udisks2
@@ -201,8 +274,8 @@ impl DiskWrapper {
             self.is_system = false; //util::is_system(&self.disk_id, rt, &self.filesystems);
         }
 
-        if let Some(partiton_groups) = self.load_partition_groups(udisks2).await {
-            self.partition_groups = partiton_groups;
+        if let Some(partition_groups) = self.load_partition_groups(udisks2).await {
+            self.partition_groups = partition_groups;
 
             'outer: for fs in self
                 .partition_groups
@@ -241,10 +314,9 @@ impl DiskWrapper {
             .join(drives)
             .join(partitions)
             .join(blocks);
-    }
 
-    async fn get_block_for_partition(partition: &Object) -> Option<BlockProxy<'static>> {
-        partition.block().await.ok()
+        self.disk = self.create_disk_obj().await;
+        self.stats = self.create_stats();
     }
 
     async fn get_filesystem_for_partition(
@@ -287,14 +359,14 @@ impl DiskWrapper {
                         None
                     }
                     Some(partition_result) => match partition_result {
-                        Ok(mut partitions) => {
-                            Some(Self::extract_partition_groups(udisks2, &mut partitions).await)
-                        }
+                        Ok(mut partitions) => Some(
+                            Self::extract_partition_groups(udisks2, &mut partitions, true).await,
+                        ),
                         Err(_) => None,
                     },
                 }
             } else if let Ok(mut partitions) = partition_table.partitions().await {
-                Some(Self::extract_partition_groups(udisks2, &mut partitions).await)
+                Some(Self::extract_partition_groups(udisks2, &mut partitions, true).await)
             } else {
                 None
             }
@@ -303,20 +375,56 @@ impl DiskWrapper {
         }
     }
 
-    async fn extract_partition_groups(
+    async fn get_encrypted_block(obj: &Object, udisks2: &Client) -> Option<Object> {
+        let enc = obj.encrypted().await.ok()?;
+
+        let clear = enc.cleartext_device().await.ok()?;
+
+        udisks2.object(clear).ok()
+    }
+
+    async fn extract_partition_groups_recursive(
         udisks2: &Client,
         partitions: &mut Vec<OwnedObjectPath>,
+        count_to_formatted: bool,
+        depth: usize,
     ) -> Vec<PartitionGrouper> {
+        // random number, shouldnt happen
+        if depth > 10 {
+            log::error!("Maximum partition update depth exceeded");
+            return Default::default();
+        }
+
         let mut out = Vec::new();
 
         for partition in partitions.drain(..) {
+            let partition_name = partition.to_string();
+
             let Some(obj) = udisks2.object(partition).ok() else {
+                log::warn!("Failed to get partition object for {}", partition_name);
                 continue;
             };
 
-            let block_obj = Self::get_block_for_partition(&obj).await;
-            let block_resize = if let Some(block_obj) = block_obj.as_ref() {
-                Some(block_obj.receive_size_changed().await)
+            let block_obj = obj.block().await.ok();
+            let (block_resize, devname) = if let Some(block_obj) = block_obj.as_ref() {
+                (
+                    Some(block_obj.receive_size_changed().await),
+                    Self::get_block_devname(block_obj).await,
+                )
+            } else {
+                Default::default()
+            };
+
+            let enc_obj = Self::get_encrypted_block(&obj, udisks2).await;
+
+            let enc_block = if let Some(obj) = enc_obj {
+                obj.block().await.ok()
+            } else {
+                None
+            };
+
+            let encrypted_devname = if let Some(encrypted_block) = enc_block {
+                Some(Self::get_block_devname(&encrypted_block).await)
             } else {
                 None
             };
@@ -336,16 +444,76 @@ impl DiskWrapper {
             };
 
             out.push(PartitionGrouper {
+                devname: devname.to_string(),
+                encrypted_devname: encrypted_devname.clone(),
                 partition_object: partition_obj,
                 partition_size_stream: partition_resize,
                 block_object: block_obj,
                 block_size_stream: block_resize,
                 filesystem_object: filesystem_obj,
                 filesystem_size_stream: filesystem_resize,
-            })
+                count_to_formatted,
+            });
+
+            let Some(enc_dev) = encrypted_devname else {
+                continue;
+            };
+
+            let Some(enc_dev) = Path::new(&enc_dev).file_name() else {
+                continue;
+            };
+
+            // if we have an encrypted drive, we need to find if the virtual dev is holding any orphan devs
+            let p = Path::new("/sys/block").join(enc_dev).join("holders");
+
+            let Ok(holders) = p.read_dir() else {
+                log::warn!(
+                    "{} not found when recursing {}",
+                    enc_dev.to_string_lossy(),
+                    devname
+                );
+                continue;
+            };
+
+            let mut holders: Vec<OwnedObjectPath> = holders
+                .filter_map(Result::ok)
+                .map(|v| v.file_name().to_string_lossy().replace("-", "_2d"))
+                .map(|p| format!("/org/freedesktop/UDisks2/block_devices/{p}"))
+                .filter_map(|p| OwnedObjectPath::try_from(p).ok())
+                .collect();
+
+            out.extend(
+                Box::pin(Self::extract_partition_groups_recursive(
+                    udisks2,
+                    &mut holders,
+                    false,
+                    depth + 1,
+                ))
+                .await,
+            );
         }
 
         out
+    }
+
+    #[inline]
+    async fn extract_partition_groups(
+        udisks2: &Client,
+        partitions: &mut Vec<OwnedObjectPath>,
+        count_to_formatted: bool,
+    ) -> Vec<PartitionGrouper> {
+        Self::extract_partition_groups_recursive(udisks2, partitions, count_to_formatted, 0).await
+    }
+
+    async fn get_block_devname(encrypted_block: &BlockProxy<'_>) -> String {
+        encrypted_block
+            .device()
+            .await
+            .ok()
+            .and_then(|v| String::from_utf8(v).ok())
+            .unwrap_or_default()
+            .trim_matches(char::from(0))
+            .to_string()
     }
 
     async fn initialize_block_proxy_listeners(&self) -> StreamListener {
@@ -477,7 +645,11 @@ impl DiskWrapper {
     pub async fn get_formatted_bytes(&mut self) -> Option<u64> {
         let mut out = 0;
 
-        for partition_group in self.partition_groups.iter_mut() {
+        for partition_group in self
+            .partition_groups
+            .iter_mut()
+            .filter(|p| p.count_to_formatted)
+        {
             let mut this_amt = 0;
 
             this_amt = this_amt.max(
@@ -556,16 +728,56 @@ impl DiskWrapper {
         Stats::load(&self.disk_id)
     }
 
-    pub async fn update_disk_obj(&mut self, disk: &mut Disk, client: Option<&Client>) {
-        disk.capacity_bytes = self.get_capacity().await.unwrap_or(0);
-        disk.ejectable = self.get_ejectable().await;
-        disk.temperature_milli_k = self.get_temperature().await;
+    pub fn update_stats(&mut self) {
+        let mut new_stats = self.create_stats();
+
+        new_stats.update(&self.stats, &mut self.disk);
+
+        self.stats = new_stats;
+    }
+
+    pub fn update_partitions(&mut self, mount_info: &HashMap<String, Vec<MountInfo>>) {
+        self.disk.partitions.clear();
+
+        for pg in self.partition_groups.iter_mut() {
+            if !pg.count_to_formatted {
+                continue;
+            }
+
+            // Use the encrypted device name if available, since that is supposed to have mount points
+            let lookup_key = pg.encrypted_devname.as_deref().unwrap_or(&pg.devname);
+            let Some(mounts) = mount_info.get(lookup_key) else {
+                continue;
+            };
+
+            let Some(partition_info) = pg.update_partitions(mounts) else {
+                log::error!("Mount info for device '{}' is empty", pg.devname);
+                continue;
+            };
+
+            if partition_info.mountpoints.iter().any(|m| m == "/") {
+                self.disk.is_system = true;
+            }
+
+            // The physical device is always used as a key for the partition list
+            self.disk
+                .partitions
+                .insert(pg.devname.clone(), partition_info);
+        }
+    }
+
+    pub async fn update_disk_obj(&mut self, client: Option<&Client>) {
+        self.disk.capacity_bytes = self.get_capacity().await.unwrap_or(0);
+        self.disk.ejectable = self.get_ejectable().await;
+        self.disk.temperature_milli_k = self.get_temperature().await;
 
         if let Some(client) = client {
-            self.load_partition_groups(client).await;
+            if let Some(partition_groups) = self.load_partition_groups(client).await {
+                self.partition_groups = partition_groups;
+            }
         }
 
-        disk.formatted_bytes = self.get_formatted_bytes().await;
+        self.disk.formatted_bytes = self.get_formatted_bytes().await;
     }
 
     pub async fn create_disk_obj(&mut self) -> Disk {
@@ -595,6 +807,8 @@ impl DiskWrapper {
             world_wide_name: self.get_wwn().await,
             rotation_rate: self.get_rotation_rate().await,
             sector_size: 512,
+
+            partitions: Default::default(),
         }
     }
 

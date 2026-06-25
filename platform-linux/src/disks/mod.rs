@@ -21,14 +21,14 @@
 use std::collections::{HashMap, HashSet};
 
 use phf::phf_set;
+use uucore::fsext::read_fs_list;
 
 use magpie_platform::disks::Disk;
 
+use crate::disks::disk_wrapper::DiskWrapper;
 use crate::{async_runtime, sync, system_bus};
 
-use crate::disks::disk_wrapper::DiskWrapper;
 pub use manager::DisksManager;
-use stats::Stats;
 
 mod disk_wrapper;
 mod manager;
@@ -47,13 +47,11 @@ static IGNORED_DISK_PREFIXES: phf::Set<&'static str> = phf_set! {
 };
 
 pub struct DisksCache {
-    disks: Vec<Disk>,
-    stats: Vec<Stats>,
-
     ignored: HashSet<String>,
 
     udisks2: Option<udisks2::Client>,
 
+    disks: Vec<Disk>,
     disk_wrappers: HashMap<String, DiskWrapper>,
 }
 
@@ -67,10 +65,9 @@ impl magpie_platform::disks::DisksCache for DisksCache {
             None => {
                 log::warn!("Failed to connect to system bus");
                 return Self {
-                    disks: Vec::new(),
-                    stats: Vec::new(),
                     ignored: HashSet::new(),
                     udisks2: None,
+                    disks: Default::default(),
                     disk_wrappers: HashMap::new(),
                 };
             }
@@ -86,10 +83,9 @@ impl magpie_platform::disks::DisksCache for DisksCache {
         };
 
         Self {
-            disks: Vec::new(),
-            stats: Vec::new(),
             ignored: HashSet::new(),
             udisks2,
+            disks: Default::default(),
             disk_wrappers: HashMap::new(),
         }
     }
@@ -98,9 +94,6 @@ impl magpie_platform::disks::DisksCache for DisksCache {
         let udisks2 = self.udisks2.as_ref();
         let rt = async_runtime();
 
-        let mut prev_disks = std::mem::take(&mut self.disks);
-        let mut prev_stats = std::mem::take(&mut self.stats);
-
         let dir = match std::fs::read_dir("/sys/block") {
             Ok(dir) => dir,
             Err(e) => {
@@ -108,6 +101,25 @@ impl magpie_platform::disks::DisksCache for DisksCache {
                 return;
             }
         };
+
+        // we could in theory re-implement read_fs_list here
+        let fs_list = read_fs_list().ok().map(|mut mis| {
+            let mut fs_list: HashMap<String, Vec<_>> = HashMap::with_capacity(mis.len());
+            for mi in mis
+                .drain(..)
+                .filter(|mi| !mi.dummy && !mi.remote && mi.dev_name.starts_with("/dev"))
+            {
+                let key = std::fs::canonicalize(&mi.dev_name)
+                    .ok()
+                    .map(|p| p.to_string_lossy().to_string())
+                    // if ANYTHING goes wrong lets forget about this whole misadventure
+                    .unwrap_or_else(|| mi.dev_name.clone());
+                fs_list.entry(key).or_default().push(mi);
+            }
+            fs_list
+        });
+
+        let mut new_wrappers: HashMap<_, _> = Default::default();
 
         'outer: for entry in dir.filter_map(Result::ok) {
             let file_name = entry.file_name();
@@ -125,45 +137,37 @@ impl magpie_platform::disks::DisksCache for DisksCache {
                 }
             }
 
-            let mut prev_disk_index = None;
-            for (i, disk) in prev_disks.iter().enumerate() {
-                if disk.id == disk_id {
-                    prev_disk_index = Some(i);
-                    break;
+            let mut disk_wrapper = match self.disk_wrappers.remove(disk_id) {
+                Some(d) => d,
+                None => {
+                    if let Some((udisks2, object)) = udisks2
+                        .and_then(|client| util::object(client, disk_id).map(|obj| (client, obj)))
+                    {
+                        sync!(rt, DiskWrapper::new(disk_id, udisks2, object))
+                    } else {
+                        continue;
+                    }
                 }
-            }
-
-            if !self.disk_wrappers.contains_key(disk_id) {
-                if let Some((udisks2, object)) = udisks2
-                    .and_then(|client| util::object(client, disk_id).map(|obj| (client, obj)))
-                {
-                    self.disk_wrappers.insert(
-                        disk_id.to_string(),
-                        sync!(rt, DiskWrapper::new(disk_id, udisks2, object)),
-                    );
-                }
-            }
-
-            let Some(disk_wrapper) = self.disk_wrappers.get_mut(disk_id) else {
-                continue;
             };
 
-            let (mut disk, stats) = match prev_disk_index {
-                Some(i) => (prev_disks.swap_remove(i), prev_stats.swap_remove(i)),
-                None => (
-                    sync!(rt, disk_wrapper.create_disk_obj()),
-                    disk_wrapper.create_stats(),
-                ),
-            };
+            disk_wrapper.update_stats();
 
-            let mut new_stats = disk_wrapper.create_stats();
-            new_stats.update(&stats, &mut disk);
+            sync!(rt, disk_wrapper.update_disk_obj(udisks2));
 
-            sync!(rt, disk_wrapper.update_disk_obj(&mut disk, udisks2));
+            if let Some(fs_list) = fs_list.as_ref() {
+                disk_wrapper.update_partitions(fs_list);
+            }
 
-            self.disks.push(disk);
-            self.stats.push(new_stats);
+            new_wrappers.insert(disk_id.to_string(), disk_wrapper);
         }
+
+        self.disk_wrappers = new_wrappers;
+
+        self.disks = self
+            .disk_wrappers
+            .values()
+            .map(|v| v.disk.clone())
+            .collect();
     }
 
     fn cached_entries(&self) -> &[Disk] {

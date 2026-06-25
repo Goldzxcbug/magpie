@@ -70,6 +70,10 @@ version = "1.47"
 default-features = false
 features = ["rt", "macros"]
 
+[dependencies.uucore]
+version = "0.8"
+features = ["fsext"]
+
 [dependencies.zbus]
 version = "5.14"
 default-features = false

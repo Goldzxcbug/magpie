@@ -28,6 +28,7 @@ use crate::processes::Process;
 pub type DiskKind = types::disks::DiskKind;
 pub type DiskSmartInterfaceKind = types::disks::smart_interface::Kind;
 pub type Disk = types::disks::Disk;
+pub type PartitionInfo = types::disks::PartitionInfo;
 pub type DiskSmartTestResult = types::disks::smart_data::TestResult;
 pub type DiskSmartPrettyUnitKind = types::disks::smart_data::ata::PrettyUnit;
 pub type DiskSmartAtaAttribute = types::disks::smart_data::ata::Attribute;
