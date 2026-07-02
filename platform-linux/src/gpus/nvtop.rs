@@ -95,8 +95,8 @@ pub struct GpuInfoStaticInfo {
     pub l2cache_size: u32,
     pub n_exec_engines: u32,
     pub engine_count: u32,
-    pub integrated_graphics: u8,
-    pub encode_decode_shared: u8,
+    pub integrated_graphics: bool,
+    pub encode_decode_shared: bool,
     pub valid: [u8; GPU_INFO_STATIC_INFO_COUNT.div_ceil(u8::BITS as _)],
 }
 
@@ -240,12 +240,19 @@ extern "C" {
     pub fn gpuinfo_shutdown_info_extraction(devices: *mut ListHead) -> u8;
 
     pub fn init_extract_gpuinfo_amdgpu();
+    pub fn init_extract_gpuinfo_ascend();
     pub fn init_extract_gpuinfo_intel();
+    pub fn init_extract_gpuinfo_ixml();
+    pub fn init_extract_gpuinfo_metax();
     pub fn init_extract_gpuinfo_msm();
     pub fn init_extract_gpuinfo_nvidia();
     pub fn init_extract_gpuinfo_panfrost();
     pub fn init_extract_gpuinfo_panthor();
+    pub fn init_extract_gpuinfo_radeon();
+    pub fn init_extract_gpuinfo_tenstorrent();
+    pub fn init_extract_gpuinfo_tpu();
     pub fn init_extract_gpuinfo_v3d();
+    pub fn init_extract_gpuinfo_rknpu();
 
     pub fn gpuinfo_populate_static_infos(devices: *mut ListHead) -> u8;
     pub fn gpuinfo_refresh_dynamic_info(devices: *mut ListHead) -> u8;

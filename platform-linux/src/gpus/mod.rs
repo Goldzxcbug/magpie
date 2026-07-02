@@ -137,7 +137,7 @@ impl magpie_platform::gpus::GpuCache for GpuCache {
                     vendor_id,
                     device_id,
                     device_name,
-                    encode_decode_shared: dev.static_info.encode_decode_shared != 0,
+                    encode_decode_shared: dev.static_info.encode_decode_shared,
                     ..Default::default()
                 };
                 gpus.insert(pci_id.to_string(), gpu);
