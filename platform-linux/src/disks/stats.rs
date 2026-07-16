@@ -53,7 +53,7 @@ pub struct Stats {
     discard_ticks_weighted_ms: u64,
     flush_ticks_weighted_ms: u64,
 
-    read_time_ms: Instant,
+    read_time: Instant,
 }
 
 impl Default for Stats {
@@ -73,7 +73,7 @@ impl Default for Stats {
             discard_ticks_weighted_ms: 0,
             flush_ticks_weighted_ms: 0,
 
-            read_time_ms: beginning_of_time(),
+            read_time: beginning_of_time(),
         }
     }
 }
@@ -148,12 +148,19 @@ impl Stats {
             discard_ticks_weighted_ms,
             flush_ticks_weighted_ms,
 
-            read_time_ms: Instant::now(),
+            read_time: Instant::now(),
         }
     }
 
     pub fn update(&mut self, other: &Stats, disk: &mut Disk) {
-        let elapsed = other.read_time_ms.elapsed().as_secs_f32();
+        let elapsed = other.read_time.elapsed().as_secs_f32();
+
+        // Do what iostats %util does; take the time the disk had at least one ongoing request and
+        // divide it by the time elapsed since the last read. This gives us the percentage of time
+        // the disk was busy.
+        let delta_io_time_ms = self.io_total_time_ms.saturating_sub(other.io_total_time_ms);
+        // ms / (s * 1000) * 100 == ms / (s * 10)
+        disk.busy_percent = (delta_io_time_ms as f32 / (elapsed * 10.0)).min(100.);
 
         let delta_read_ticks_weighted_ms = self
             .read_ticks_weighted_ms
@@ -172,10 +179,6 @@ impl Stats {
             + delta_discard_ticks_weighted_ms
             + delta_flush_ticks_weighted_ms;
 
-        // Arbitrary math is arbitrary
-        disk.busy_percent = (delta_ticks_weighted_ms as f32 / (elapsed * 8.0)).min(100.);
-
-        let delta_io_time_ms = self.io_total_time_ms.saturating_sub(other.io_total_time_ms);
         let delta_read_ios = self.read_ios.saturating_sub(other.read_ios);
         let delta_write_ios = self.write_ios.saturating_sub(other.write_ios);
         let delta_discard_ios = self.discard_ios.saturating_sub(other.discard_ios);
@@ -183,7 +186,9 @@ impl Stats {
 
         let delta_ios = delta_read_ios + delta_write_ios + delta_discard_ios + delta_flush_ios;
         disk.response_time_ms = if delta_ios > 0 {
-            delta_io_time_ms as f32 / delta_ios as f32
+            // The number of milliseconds the disk spent processing requests divided by the number
+            // of requests processed gives us the average response time in milliseconds.
+            delta_ticks_weighted_ms as f32 / delta_ios as f32
         } else {
             0.
         };
