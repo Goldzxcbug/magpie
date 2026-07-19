@@ -283,7 +283,7 @@ pub fn read_memory_device_info(devices: &mut Vec<MemoryDevice>) -> u64 {
                         "MEMORY_ARRAY_NUM_DEVICES" => {
                             max_devices = value.parse::<u64>().map_or(0, |s| s)
                         }
-                        e => println!("{}", e),
+                        other => log::debug!("{}", other),
                     }
                 }
                 break;
