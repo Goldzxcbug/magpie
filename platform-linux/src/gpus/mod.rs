@@ -295,7 +295,7 @@ impl magpie_platform::gpus::GpuCache for GpuCache {
                 None
             };
             gpu.total_memory =
-                if gpu_info_valid!(dev.dynamic_info, GpuInfoDynamicInfoValid::FreeMemoryValid) {
+                if gpu_info_valid!(dev.dynamic_info, GpuInfoDynamicInfoValid::TotalMemoryValid) {
                     Some(dev.dynamic_info.total_memory)
                 } else {
                     None
