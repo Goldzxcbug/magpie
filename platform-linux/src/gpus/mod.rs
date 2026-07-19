@@ -180,7 +180,7 @@ impl magpie_platform::gpus::GpuCache for GpuCache {
         Self {
             gpu_list,
             gpus,
-            proc_refresh_counter: 0,
+            proc_refresh_counter: 2, // Start at 2 so that the first increment will refresh processes
         }
     }
 
@@ -195,14 +195,12 @@ impl magpie_platform::gpus::GpuCache for GpuCache {
         }
 
         // Refreshing processes is very expensive, so refresh them only every 3rd time
+        self.proc_refresh_counter = (self.proc_refresh_counter + 1) % 3;
         if self.proc_refresh_counter == 0 {
             let result = unsafe { nvtop::gpuinfo_refresh_processes(gpu_list) };
             if result == 0 {
                 log::warn!("Unable to refresh GPU processes");
             }
-        } else {
-            self.proc_refresh_counter += 1;
-            self.proc_refresh_counter %= 3;
         }
 
         let result = unsafe { nvtop::gpuinfo_utilisation_rate(gpu_list) };
