@@ -396,7 +396,7 @@ impl magpie_platform::processes::ProcessCache for ProcessCache {
                     let write_speed = io::write_bytes(&io_parsed).saturating_sub(prev_write_bytes)
                         as f32
                         / delta_time.as_secs_f32();
-                    process.usage_stats.disk_usage = (read_speed + write_speed) / 2.;
+                    process.usage_stats.disk_usage = read_speed + write_speed;
 
                     let prev_send_bytes = stats.raw_stats.net_bytes_sent;
                     let prev_recv_bytes = stats.raw_stats.net_bytes_recv;
