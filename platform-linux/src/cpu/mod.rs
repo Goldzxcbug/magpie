@@ -124,8 +124,6 @@ impl CpuCache {
 impl magpie_platform::cpu::CpuCache for CpuCache {
     fn new() -> Self {
         let cpu_count = cpu_count();
-        let mut cpu_store_old = Vec::with_capacity(cpu_count + 1);
-        cpu_store_old.resize(cpu_count + 1, Ticks::default());
 
         let mut info = Cpu::default();
         info.core_usage_percent.resize(cpu_count, 0.0);
