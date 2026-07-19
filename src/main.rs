@@ -95,43 +95,53 @@ fn os_signals_listen(flag: Arc<AtomicBool>) {
 }
 
 fn handle_request(request_data: &[u8], socket: nng::nng_socket) {
-    let req = match Request::decode(request_data) {
-        Ok(req) => req,
+    let response = match Request::decode(request_data) {
+        Ok(req) => {
+            if let Some(body) = req.body {
+                match body {
+                    RequestBody::GetAbout(_) => about::handle_request(),
+                    RequestBody::GetApps(_) => apps::handle_request(),
+                    RequestBody::GetAppsIcons(req) => apps::handle_icons_request(req.app_ids),
+                    RequestBody::GetBattery(_) => battery::handle_request(),
+                    RequestBody::GetCpu(_) => cpu::handle_request(),
+                    RequestBody::GetDisks(req) => disks::handle_request(req.request),
+                    RequestBody::GetFans(_) => fan::handle_request(),
+                    RequestBody::GetGpus(_) => gpus::handle_request(),
+                    RequestBody::GetMemory(req) => memory::handle_request(req.kind()),
+                    RequestBody::GetConnections(_) => network::handle_request(),
+                    RequestBody::GetProcesses(req) => processes::handle_request(req.request),
+                    RequestBody::GetServices(req) => services::handle_request(req.request),
+                    RequestBody::GetScript(req) => setup_script::handle_request(req.request),
+                }
+            } else {
+                log::error!("Empty request");
+
+                let response = Response {
+                    body: Some(ResponseBody::Error(ResponseError {
+                        message: "Empty request".to_string(),
+                    })),
+                };
+
+                let mut buffer = nng::Buffer::new(response.encoded_len());
+                response.encode_raw(&mut buffer);
+
+                buffer
+            }
+        }
         Err(e) => {
             log::error!("{:?}", e);
-            return;
+
+            let response = Response {
+                body: Some(ResponseBody::Error(ResponseError {
+                    message: format!("Error: {:?}", e),
+                })),
+            };
+
+            let mut buffer = nng::Buffer::new(response.encoded_len());
+            response.encode_raw(&mut buffer);
+
+            buffer
         }
-    };
-
-    let response = if let Some(body) = req.body {
-        match body {
-            RequestBody::GetAbout(_) => about::handle_request(),
-            RequestBody::GetApps(_) => apps::handle_request(),
-            RequestBody::GetAppsIcons(req) => apps::handle_icons_request(req.app_ids),
-            RequestBody::GetBattery(_) => battery::handle_request(),
-            RequestBody::GetCpu(_) => cpu::handle_request(),
-            RequestBody::GetDisks(req) => disks::handle_request(req.request),
-            RequestBody::GetFans(_) => fan::handle_request(),
-            RequestBody::GetGpus(_) => gpus::handle_request(),
-            RequestBody::GetMemory(req) => memory::handle_request(req.kind()),
-            RequestBody::GetConnections(_) => network::handle_request(),
-            RequestBody::GetProcesses(req) => processes::handle_request(req.request),
-            RequestBody::GetServices(req) => services::handle_request(req.request),
-            RequestBody::GetScript(req) => setup_script::handle_request(req.request),
-        }
-    } else {
-        log::error!("Empty request");
-
-        let response = Response {
-            body: Some(ResponseBody::Error(ResponseError {
-                message: "Empty request".to_string(),
-            })),
-        };
-
-        let mut buffer = nng::Buffer::new(response.encoded_len());
-        response.encode_raw(&mut buffer);
-
-        buffer
     };
 
     let (response, response_len) = response.leak();
