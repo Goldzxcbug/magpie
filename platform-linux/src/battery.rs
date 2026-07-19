@@ -519,7 +519,13 @@ impl BatteryCache {
         let Some(upower) = &self.upower else {
             log::info!("UPower not available, using sysfs instead");
 
-            let paths = fs::read_dir(BAT_BASE_DIR).unwrap();
+            let paths = match fs::read_dir(BAT_BASE_DIR) {
+                Ok(paths) => paths,
+                Err(e) => {
+                    log::warn!("Could not read /sys/class/power_supply directory: {e}");
+                    return;
+                }
+            };
 
             for path in paths.filter_map(|x| x.ok()).map(|x| x.path()) {
                 if path.is_dir() {
