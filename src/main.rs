@@ -185,7 +185,7 @@ fn handle_request(request_data: &[u8], socket: nng::nng_socket) {
     }
 }
 
-fn listen(socket_addr: &str, stop_requested: Arc<AtomicBool>) -> magpie_platform::Result<()> {
+fn bind(socket_addr: &str) -> magpie_platform::Result<nng::nng_socket> {
     let mut socket = nng::nng_socket { id: 0 };
     let res = unsafe { nng::nng_rep0_open(&mut socket) };
     match res {
@@ -285,6 +285,10 @@ fn listen(socket_addr: &str, stop_requested: Arc<AtomicBool>) -> magpie_platform
 
     log::info!("Listening on {}...", socket_addr);
 
+    Ok(socket)
+}
+
+fn serve(socket: nng::nng_socket, stop_requested: Arc<AtomicBool>) -> magpie_platform::Result<()> {
     std::thread::spawn({
         let stop_requested = stop_requested.clone();
         move || os_signals_listen(stop_requested)
@@ -379,7 +383,7 @@ fn main() -> magpie_platform::Result<()> {
 
     #[cfg(target_os = "linux")]
     unsafe {
-        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+        libc::prctl(libc::PR_SET_PDEATHSIG, SIGKILL);
     }
 
     env_logger::init();
@@ -417,51 +421,45 @@ fn main() -> magpie_platform::Result<()> {
         }
     };
 
-    // Refresh the data cache once before starting the main loop
+    let socket = bind(&addr)?;
+
+    const WARM_UP_DEADLINE: Duration = Duration::from_secs(3);
     {
         let now = std::time::Instant::now();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
 
-        let data_cache = data_cache();
+        std::thread::spawn(move || {
+            let data_cache = data_cache();
 
-        // Refresh some data sets before starting the main loop
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                data_cache.refresh_processes();
+            // Refresh the synchronous data sets before signaling completion.
+            std::thread::scope(|s| {
+                s.spawn(|| data_cache.refresh_cpu());
+                s.spawn(|| data_cache.refresh_memory());
+                s.spawn(|| data_cache.refresh_processes());
+                s.spawn(|| data_cache.refresh_batteries());
+                s.spawn(|| data_cache.refresh_disks());
+                s.spawn(|| data_cache.refresh_network());
+                s.spawn(|| data_cache.refresh_fans());
             });
 
-            s.spawn(|| {
-                data_cache.refresh_batteries();
-            });
+            // These have a tendency to take a long time, just start the refresh and let it
+            // run in the background.
+            data_cache.refresh_apps_async();
+            data_cache.refresh_gpus_async();
+            data_cache.refresh_services_async();
 
-            s.spawn(|| {
-                data_cache.refresh_cpu();
-            });
-
-            s.spawn(|| {
-                data_cache.refresh_memory();
-            });
-
-            s.spawn(|| {
-                data_cache.refresh_disks();
-            });
-
-            s.spawn(|| {
-                data_cache.refresh_network();
-            });
-
-            s.spawn(|| {
-                data_cache.refresh_fans();
-            });
+            let _ = done_tx.send(());
         });
 
-        // These have a tendency to take a long time, just start the refresh and let it run in the background
-        data_cache.refresh_apps_async();
-        data_cache.refresh_gpus_async();
-        data_cache.refresh_services_async();
-
-        log::info!("PERF: Initial data cache refresh took {:?}", now.elapsed());
+        match done_rx.recv_timeout(WARM_UP_DEADLINE) {
+            Ok(()) => log::info!("PERF: Initial data cache refresh took {:?}", now.elapsed()),
+            Err(_) => log::warn!(
+                "Initial data cache refresh did not finish within {WARM_UP_DEADLINE:?}; \
+                 serving with partial data (it will keep populating in the background)"
+            ),
+        }
     }
 
     let stop_requested = Arc::new(AtomicBool::new(false));
-    listen(&addr, stop_requested)
+    serve(socket, stop_requested)
 }
