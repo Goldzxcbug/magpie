@@ -280,7 +280,7 @@ async fn new_battery(
     } else {
         (None, 0)
     };
-
+    let design_capacity = crate::smbios::design_capacity_mwh();
     let mut battery = Battery {
         name,
         vendor,
@@ -294,7 +294,7 @@ async fn new_battery(
         capacity,
         energy_empty,
         energy_full,
-        energy_full_design,
+        energy_full_design: energy_full_design.or(design_capacity),
         voltage_min_design,
         voltage_max_design,
 
