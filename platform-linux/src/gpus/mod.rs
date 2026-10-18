@@ -197,7 +197,7 @@ fn vendor_name(dev: &nvtop::GpuInfo) -> &str {
         return "";
     }
 
-    unsafe { std::ffi::CStr::from_ptr((*dev.vendor).name as *const std::ffi::c_char) }
+    unsafe { std::ffi::CStr::from_ptr((*dev.vendor).name) }
         .to_str()
         .unwrap_or_default()
 }
@@ -566,9 +566,9 @@ impl magpie_platform::gpus::GpuCache for GpuCache {
 
                 let process = Process {
                     kind: match nvtop_proc.r#type {
-                        GpuProcessType::Graphical => Some(ProcessKind::Graphical as i32),
-                        GpuProcessType::Compute => Some(ProcessKind::Compute as i32),
-                        GpuProcessType::GraphicalCompute => {
+                        GpuProcessType::GRAPHICAL => Some(ProcessKind::Graphical as i32),
+                        GpuProcessType::COMPUTE => Some(ProcessKind::Compute as i32),
+                        GpuProcessType::GRAPHICAL_COMPUTE => {
                             Some(ProcessKind::GraphicalCompute as i32)
                         }
                         _ => None,
