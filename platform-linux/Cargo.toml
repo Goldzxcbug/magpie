@@ -14,11 +14,11 @@ libc = "0.2"
 libloading = "0.8"
 log = "0.4"
 regex = "1.11"
-sysinfo = "0.37"
+sysinfo = "0.39"
 thiserror = "2.0"
-trim-in-place = "0.1"
+trim-in-place = "0.2"
 udisks2 = "0.3"
-vt100 = "0.16"
+vt100 = "0.18"
 virtual-terminal = "0.1"
 futures = "0.3" # used to poll dbus streams (disk impl)
 freedesktop-icons = "0.4.0"
@@ -59,7 +59,7 @@ default-features = false
 features = ["macros"]
 
 [dependencies.rusqlite]
-version = "0.40"
+version = "0.41"
 features = ["bundled"]
 
 [dependencies.serde]
@@ -72,7 +72,7 @@ default-features = false
 features = ["rt", "macros"]
 
 [dependencies.uucore]
-version = "0.9"
+version = "0.12"
 features = ["fsext"]
 
 [dependencies.zbus]
@@ -82,7 +82,7 @@ features = ["tokio"]
 
 [dependencies.upower_dbus]
 git = "https://github.com/pop-os/dbus-settings-bindings.git"
-rev = "87c3c35666b926a24a1e8045fd70be2db1145e34"
+rev = "eed01dd3609e90e3c8cd043656734c500956c793"
 
 [build-dependencies]
 cargo-util = { version = "0.2" }
