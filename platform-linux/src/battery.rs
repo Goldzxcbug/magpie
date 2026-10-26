@@ -147,7 +147,7 @@ macro_rules! get_upower_value {
 }
 
 macro_rules! get_sysfs_value {
-    ($name:ident, $file_name:literal, $typ:ty, $zero:expr, $math:tt) => {
+    ($name:ident, $file_name:expr, $typ:ty, $zero:expr, $math:tt) => {
         read_from_sysfs(&$name, $file_name)
             .and_then(|x| parse_str(x))
             .and_then(|x: $typ| {
@@ -202,7 +202,7 @@ async fn new_battery(
     if sysfs_exists {
         macro_rules! set_sysfs_value {
             ($e:ident, $typ:ty, $math:tt) => {
-                $e = get_sysfs_value!(name, "$e", $typ, true, $math);
+                $e = get_sysfs_value!(name, stringify!($e), $typ, true, $math);
             };
             ($e:ident, $i:literal, $typ:ty, $math:tt) => {
                 $e = get_sysfs_value!(name, $i, $typ, true, $math);
@@ -367,9 +367,9 @@ async fn update_battery(
         let name = &battery.name;
         macro_rules! set_sysfs_value {
             ($e:ident, $typ:ty, $zero:expr, $math:tt) => {
-                set_sysfs_value!($e, "$e", $typ, $zero, $math);
+                set_sysfs_value!($e, stringify!($e), $typ, $zero, $math);
             };
-            ($e:ident, $i:literal, $typ:ty, $zero:expr, $math:tt) => {
+            ($e:ident, $i:expr, $typ:ty, $zero:expr, $math:tt) => {
                 battery.$e = get_sysfs_value!(name, $i, $typ, $zero, $math);
             };
         }
