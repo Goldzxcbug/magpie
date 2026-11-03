@@ -31,6 +31,7 @@ use libc::{c_longlong, c_ulonglong};
 
 // do not run with interactive command line
 pub const ELEVATION_COMMAND: [&str; 2] = ["pkexec", "--disable-internal-agent"];
+pub const MK_TO_0_C: i64 = 273150;
 
 #[macro_export]
 macro_rules! sync {

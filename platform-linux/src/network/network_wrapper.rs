@@ -19,7 +19,7 @@
  */
 use crate::network::device_name::device_name;
 use crate::network::network_manager::NetworkManagerProxy;
-use crate::network::{ip, stats, util, wireless, TransferStats};
+use crate::network::{ip, stats, temperature, util, wireless, TransferStats};
 use crate::sync;
 use magpie_platform::network::{Connection, ConnectionKind, ConnectionState};
 use std::collections::HashMap;
@@ -158,6 +158,8 @@ impl NetworkWrapper {
         );
 
         self.connection.max_speed_bytes_ps = stats::max_speed(&self.connection.id);
+
+        self.connection.temperature_milli_k = temperature::temperature_milli_k(&self.connection.id);
 
         self.connection.ipv4_address =
             ip::ipv4_address(&self.connection.id, rt, bus, &self.device_proxy);

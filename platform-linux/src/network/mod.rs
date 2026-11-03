@@ -35,6 +35,7 @@ mod ip;
 mod network_manager;
 mod network_wrapper;
 mod stats;
+mod temperature;
 mod util;
 mod wireless;
 

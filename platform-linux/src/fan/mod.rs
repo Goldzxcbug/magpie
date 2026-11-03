@@ -25,8 +25,6 @@ use magpie_platform::fan::Fan;
 
 use crate::config_dir;
 
-const MK_TO_0_C: u32 = 273150;
-
 pub struct FanPath {
     base_path: Box<Path>,
     config_path: Option<Box<Path>>,
@@ -131,7 +129,7 @@ fn update_fan((fan, fanpath): (&mut Fan, &FanPath)) {
         Ok(v) => v
             .trim()
             .parse::<i64>()
-            .map(|v| (v + MK_TO_0_C as i64) as u32)
+            .map(|v| (v + crate::util::MK_TO_0_C) as u32)
             .ok(),
     };
 }
