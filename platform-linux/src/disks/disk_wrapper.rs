@@ -721,7 +721,7 @@ impl DiskWrapper {
             smart_temperature
         )
         .map(|f| (f * 1000.) as u32)
-        .and_then(|v| if v == 0 { None } else { Some(v) })
+        .filter(|&v| v != 0)
     }
 
     pub fn create_stats(&self) -> Stats {
@@ -831,15 +831,7 @@ impl DiskWrapper {
             return None;
         }
 
-        read_u64(size_file.as_str(), "disk size").and_then(
-            |cap| {
-                if cap == 0 {
-                    None
-                } else {
-                    Some(cap)
-                }
-            },
-        )
+        read_u64(size_file.as_str(), "disk size").filter(|&cap| cap != 0)
     }
 
     async fn get_ejectable(&mut self) -> bool {

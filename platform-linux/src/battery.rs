@@ -58,7 +58,7 @@ pub struct BatteryCache {
 }
 
 fn read_from_sysfs(name: &str, appendix: &str) -> Option<String> {
-    let path = format!("{}{}/{}", BAT_BASE_DIR, name, &appendix);
+    let path = format!("{}{}/{}", BAT_BASE_DIR, name, appendix);
     match read_to_string(path) {
         Ok(c) => Some(c.trim().to_string()),
         Err(e) => {
@@ -499,7 +499,7 @@ async fn update_battery(
                     Err(e) => {
                         log::warn!(
                             "Could not get battery history information for battery {}: {}",
-                            &battery.name,
+                            battery.name,
                             e
                         );
                         battery.history_changed = false;
@@ -581,7 +581,7 @@ impl BatteryCache {
             return;
         }
 
-        let sysfs_exists = Path::new(format!("{}{}", BAT_BASE_DIR, &name).as_str()).exists();
+        let sysfs_exists = Path::new(format!("{}{}", BAT_BASE_DIR, name).as_str()).exists();
 
         let stream = device.receive_percentage_changed().await;
         let mut device = Some(UPowerData {
