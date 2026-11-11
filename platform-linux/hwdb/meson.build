@@ -5,6 +5,7 @@ hwdb = custom_target('hwdb',
   input: files(
     '20-pci-vendor-model.hwdb',
     '20-usb-vendor-model.hwdb',
+    '30-linuxhw-wifi.hwdb',
   ),
   output: '.',
   install: true,

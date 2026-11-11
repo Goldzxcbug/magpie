@@ -45,9 +45,9 @@ for filename in args.files:
                     continue
                 ty, value = line.split("=", 1)
                 if ty == "ID_PRODUCT_FROM_DATABASE":
-                    cursor.execute("INSERT INTO products (key, value) VALUES (?, ?)", (key.strip(), value.strip()))
+                    cursor.execute("INSERT OR REPLACE INTO products (key, value) VALUES (?, ?)", (key.strip(), value.strip()))
                 if ty == "ID_MODEL_FROM_DATABASE":
-                    cursor.execute("INSERT INTO models (key, value) VALUES (?, ?)", (key.strip(), value.strip()))
+                    cursor.execute("INSERT OR REPLACE INTO models (key, value) VALUES (?, ?)", (key.strip(), value.strip()))
 
 cursor.execute("INSERT INTO key_len (key, value) VALUES (?, ?)", ('min', key_len_min))
 cursor.execute("INSERT INTO key_len (key, value) VALUES (?, ?)", ('max', key_len_max))

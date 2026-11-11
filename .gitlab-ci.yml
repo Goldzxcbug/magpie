@@ -38,9 +38,9 @@ build-job-x86:
   stage: build
   interruptible: true
   before_script:
-    - !reference [ ".shared", "setup_apt" ]
-    - !reference [ ".shared", "install_deps" ]
-    - !reference [ ".shared", "checkout_submodule" ]
+    - !reference [".shared", "setup_apt"]
+    - !reference [".shared", "install_deps"]
+    - !reference [".shared", "checkout_submodule"]
   script:
     - meson setup _build -Dbuildtype=release
     - ninja -C _build
@@ -53,9 +53,9 @@ build-job-arm:
   tags:
     - saas-linux-medium-arm64
   before_script:
-    - !reference [ ".shared", "setup_apt_ports" ]
-    - !reference [ ".shared", "install_deps" ]
-    - !reference [ ".shared", "checkout_submodule" ]
+    - !reference [".shared", "setup_apt_ports"]
+    - !reference [".shared", "install_deps"]
+    - !reference [".shared", "checkout_submodule"]
   script:
     - meson setup _build -Dbuildtype=release
     - ninja -C _build
@@ -66,9 +66,9 @@ check-fmt:
   stage: test
   interruptible: true
   before_script:
-    - !reference [ ".shared", "setup_apt" ]
-    - !reference [ ".shared", "install_deps" ]
-    - !reference [ ".shared", "checkout_submodule" ]
+    - !reference [".shared", "setup_apt"]
+    - !reference [".shared", "install_deps"]
+    - !reference [".shared", "checkout_submodule"]
   script:
     - cargo fmt --all --check
   rules:
@@ -78,9 +78,9 @@ check-clippy:
   stage: test
   interruptible: true
   before_script:
-    - !reference [ ".shared", "setup_apt" ]
-    - !reference [ ".shared", "install_deps" ]
-    - !reference [ ".shared", "checkout_submodule" ]
+    - !reference [".shared", "setup_apt"]
+    - !reference [".shared", "install_deps"]
+    - !reference [".shared", "checkout_submodule"]
   script:
     - cargo clippy --all-targets --all-features -- -D warnings
   rules:
@@ -90,11 +90,17 @@ run-tests:
   stage: test
   interruptible: true
   before_script:
-    - !reference [ ".shared", "setup_apt" ]
-    - !reference [ ".shared", "install_deps" ]
-    - !reference [ ".shared", "checkout_submodule" ]
+    - !reference [".shared", "setup_apt"]
+    - !reference [".shared", "install_deps"]
+    - !reference [".shared", "checkout_submodule"]
   script:
-    - cargo test --workspace --all-features
+    - meson setup _build -Dbuildtype=debug
+    - meson test -C _build --suite magpie --print-errorlogs
+  artifacts:
+    when: always
+    paths:
+      - "_build/meson-logs/testlog.txt"
+    reports:
+      junit: "_build/meson-logs/testlog.junit.xml"
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-
