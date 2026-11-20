@@ -38,6 +38,7 @@ use memory::{Memory, MemoryCache, MemoryDevice, MemoryHandler};
 use network::{Connection, NetworkCache, NetworkHandler};
 use processes::{NetworkStatsError, Process, ProcessCache, ProcessManager, ProcessesHandler};
 use services::{Service, ServiceCache, ServiceManager, ServicesHandler};
+use setup_script::{RunStatus, ScriptName, SetupScript, SetupScriptHandler};
 
 pub mod about;
 pub mod apps;
@@ -68,6 +69,7 @@ pub trait DataCacheTypes {
     type ProcessManager: ProcessManager + Send + Sync;
     type ServiceCache: ServiceCache + Send;
     type ServicesManager: ServiceManager<ServiceCache = Self::ServiceCache> + Send + Sync;
+    type SetupScript: SetupScript + Send + Sync;
 }
 
 pub struct DataCache<CT>
@@ -85,6 +87,7 @@ where
     network: NetworkHandler<CT::NetworkCache>,
     processes: ProcessesHandler<CT::ProcessCache, CT::ProcessManager>,
     services: ServicesHandler<CT::ServiceCache, CT::ServicesManager>,
+    setup_script: SetupScriptHandler<CT::SetupScript>,
 
     thread_pool: ThreadPool,
 }
@@ -115,6 +118,7 @@ where
             network: NetworkHandler::new(),
             processes: ProcessesHandler::new(),
             services: ServicesHandler::new(),
+            setup_script: SetupScriptHandler::new(),
 
             thread_pool: ThreadPoolBuilder::new()
                 .num_threads(4)
@@ -382,5 +386,21 @@ where
     pub fn service_disable(&self, id: u64) {
         let sc = self.services.services.lock();
         self.services.service_manager.disable(&*sc, id)
+    }
+
+    pub fn setup_script_name(&self) -> std::result::Result<ScriptName, String> {
+        self.setup_script.script.prepare()
+    }
+
+    pub fn setup_script_start(&'static self, revert: bool) -> std::result::Result<(), String> {
+        self.setup_script.start(revert)
+    }
+
+    pub fn setup_script_status(&self) -> RunStatus {
+        self.setup_script.status()
+    }
+
+    pub fn setup_script_open(&self) -> std::result::Result<(), String> {
+        self.setup_script.script.open()
     }
 }

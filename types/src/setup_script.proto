@@ -26,7 +26,8 @@ import "common.proto";
 
 message ScriptName {
   required string file = 1;
-  required string elevation_command = 2;
+  required string command = 2;
+  required string revert_command = 3;
 }
 
 message ScriptRequest {
@@ -35,6 +36,7 @@ message ScriptRequest {
     magpie.common.Empty run = 2;
     magpie.common.Empty run_revert = 3;
     magpie.common.Empty open = 4;
+    magpie.common.Empty get_status = 5;
   }
 }
 
@@ -44,5 +46,7 @@ message ScriptResponse {
     ScriptName name = 2;
     string error = 3;
     magpie.common.Empty none = 4;
+    magpie.common.Empty running = 5;
+    string run_warning = 6;
   }
 }

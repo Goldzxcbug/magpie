@@ -24,11 +24,8 @@ use prost::Message;
 
 use magpie_platform::ipc::{Response, ResponseBody};
 use magpie_platform::setup_script::{
-    ScriptName, ScriptRequestKind, ScriptResponse, ScriptResponseKind,
+    RunResult, RunStatus, ScriptRequestKind, ScriptResponse, ScriptResponseKind,
 };
-
-#[cfg(target_os = "linux")]
-use magpie_platform_linux::setup_script::{get_elevation_command, get_file_name, open, run};
 
 use crate::{data_cache, nng};
 
@@ -38,24 +35,26 @@ pub fn handle_request(kind: Option<ScriptRequestKind>) -> nng::Buffer {
     let cache = data_cache();
 
     let response = match kind {
-        Some(ScriptRequestKind::Run(_)) => match run(false) {
-            Ok(()) => ScriptResponseKind::RunSuccess(Default::default()),
-            Err(v) => ScriptResponseKind::Error(v),
+        Some(ScriptRequestKind::GetName(_)) => match cache.setup_script_name() {
+            Ok(name) => ScriptResponseKind::Name(name),
+            Err(e) => ScriptResponseKind::Error(e),
         },
-        Some(ScriptRequestKind::RunRevert(_)) => match run(true) {
-            Ok(()) => ScriptResponseKind::RunSuccess(Default::default()),
-            Err(v) => ScriptResponseKind::Error(v),
+        Some(ScriptRequestKind::Run(_)) => started(cache.setup_script_start(false)),
+        Some(ScriptRequestKind::RunRevert(_)) => started(cache.setup_script_start(true)),
+        Some(ScriptRequestKind::GetStatus(_)) => match cache.setup_script_status() {
+            RunStatus::Idle => ScriptResponseKind::None(Default::default()),
+            RunStatus::Running => ScriptResponseKind::Running(Default::default()),
+            RunStatus::Finished(RunResult::Ok) => {
+                ScriptResponseKind::RunSuccess(Default::default())
+            }
+            RunStatus::Finished(RunResult::WithWarnings(warnings)) => {
+                ScriptResponseKind::RunWarning(warnings)
+            }
+            RunStatus::Finished(RunResult::Err(e)) => ScriptResponseKind::Error(e),
         },
-        Some(ScriptRequestKind::Open(_)) => match open() {
+        Some(ScriptRequestKind::Open(_)) => match cache.setup_script_open() {
             Ok(()) => ScriptResponseKind::RunSuccess(Default::default()),
-            Err(v) => ScriptResponseKind::Error(v),
-        },
-        Some(ScriptRequestKind::GetName(_)) => match get_file_name() {
-            Some(file) => ScriptResponseKind::Name(ScriptName {
-                file,
-                elevation_command: get_elevation_command(),
-            }),
-            None => ScriptResponseKind::None(Default::default()),
+            Err(e) => ScriptResponseKind::Error(e),
         },
         None => ScriptResponseKind::Error("Empty Request".to_string()),
     };
@@ -66,16 +65,20 @@ pub fn handle_request(kind: Option<ScriptRequestKind>) -> nng::Buffer {
         })),
     };
 
-    response.encoded_len();
     let mut buffer = nng::Buffer::new(response.encoded_len());
     response.encode_raw(&mut buffer);
 
     log::debug!(
-        "PERF: Services loaded and serialized in {:?}",
+        "PERF: Setup script request handled in {:?}",
         start.elapsed()
     );
 
-    cache.refresh_services_async();
-
     buffer
+}
+
+fn started(result: Result<(), String>) -> ScriptResponseKind {
+    match result {
+        Ok(()) => ScriptResponseKind::Running(Default::default()),
+        Err(e) => ScriptResponseKind::Error(e),
+    }
 }

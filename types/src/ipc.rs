@@ -1,6 +1,6 @@
 /* src/ipc.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -311,6 +311,14 @@ pub fn req_script_run_revert() -> Request {
     Request {
         body: Some(Body::GetScript(ScriptRequest {
             request: Some(script_request::Request::RunRevert(Default::default())),
+        })),
+    }
+}
+
+pub fn req_script_status() -> Request {
+    Request {
+        body: Some(Body::GetScript(ScriptRequest {
+            request: Some(script_request::Request::GetStatus(Default::default())),
         })),
     }
 }
