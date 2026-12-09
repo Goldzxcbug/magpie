@@ -1,6 +1,6 @@
 /* src/network/device_name.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,41 +18,52 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-use std::collections::HashMap;
 use std::path::Path;
 
 use rusqlite::{OpenFlags, OptionalExtension};
 
 use crate::hardware_db;
 
-pub fn device_name(device_name_cache: &mut HashMap<String, String>, udi: &str) -> Option<String> {
-    if let Some(device_name) = device_name_cache.get(udi) {
-        return Some(device_name.clone());
-    }
+pub fn device_name(udi: &str) -> Option<String> {
+    resolve_device_name(open_hardware_db().as_ref(), udi)
+}
 
-    let hardware_db = hardware_db();
-
-    let conn = match rusqlite::Connection::open_with_flags(
-        hardware_db,
+fn open_hardware_db() -> Option<rusqlite::Connection> {
+    match rusqlite::Connection::open_with_flags(
+        hardware_db(),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     ) {
-        Ok(c) => c,
+        Ok(conn) => Some(conn),
         Err(e) => {
             log::warn!("Failed to open hardware database: {e}");
-            return None;
+            None
         }
-    };
+    }
+}
 
-    let model_name = device_model_name(&conn, modaliases(udi))?;
-    device_name_cache.insert(udi.to_owned(), model_name.clone());
-    Some(model_name)
+fn resolve_device_name(conn: Option<&rusqlite::Connection>, udi: &str) -> Option<String> {
+    conn.and_then(|conn| device_model_name(conn, modaliases(udi)))
+        .or_else(|| usb_product_name(udi))
+}
+
+fn device_ancestors(udi: &str) -> impl Iterator<Item = &Path> {
+    Path::new(udi).ancestors().take(4)
 }
 
 fn modaliases(udi: &str) -> impl Iterator<Item = String> + '_ {
-    Path::new(udi)
-        .ancestors()
-        .take(4)
-        .filter_map(|path| std::fs::read_to_string(path.join("modalias")).ok())
+    device_ancestors(udi).filter_map(|path| std::fs::read_to_string(path.join("modalias")).ok())
+}
+
+fn usb_product_name(udi: &str) -> Option<String> {
+    // Only USB device nodes have idVendor.
+    let usb_device = device_ancestors(udi).find(|path| path.join("idVendor").is_file())?;
+    let product = std::fs::read_to_string(usb_device.join("product")).ok()?;
+    let product = product
+        .split(|c: char| c.is_control() || c.is_whitespace())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!product.is_empty()).then_some(product)
 }
 
 fn device_model_name(
@@ -102,7 +113,86 @@ fn model_name(conn: &rusqlite::Connection, modalias: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
+
+    struct Fixture(PathBuf);
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn sysfs_fixture(name: &str) -> Fixture {
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+
+        let unique = SEQ.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "magpie-device-name-test-{name}-{}-{unique}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        Fixture(root)
+    }
+
+    const PIXEL_NCM_MODALIAS: &str = "usb:v18D1p4EEBd0510dc00dsc00dp00ic02isc0Dip00in00\n";
+    const RTL_MODALIAS: &str = "usb:v0BDApB812d0210dc00dsc00dp00icFFiscFFipFFin00\n";
+
+    fn usb_net_device(fixture: &Fixture, modalias: &str, product: &str) -> String {
+        let usb_device = fixture
+            .0
+            .join("sys/devices/pci0000:00/0000:00:14.0/usb1/1-2");
+        let interface = usb_device.join("1-2:1.0");
+        let net_device = interface.join("net/usb0");
+
+        std::fs::create_dir_all(&net_device).unwrap();
+        std::fs::write(usb_device.join("idVendor"), modalias[5..9].to_lowercase()).unwrap();
+        std::fs::write(usb_device.join("product"), product).unwrap();
+        std::fs::write(interface.join("modalias"), modalias).unwrap();
+
+        net_device.to_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn ignores_usb_product_string_of_parent_hub() {
+        let fixture = sysfs_fixture("usb-parent-hub");
+        let root_hub = fixture.0.join("sys/devices/pci0000:00/0000:00:14.0/usb1");
+        let usb_device = root_hub.join("1-2");
+        let net_device = usb_device.join("net/wlan0");
+        std::fs::create_dir_all(&net_device).unwrap();
+        std::fs::write(root_hub.join("idVendor"), "1d6b\n").unwrap();
+        std::fs::write(root_hub.join("product"), "xHCI Host Controller\n").unwrap();
+        std::fs::write(usb_device.join("idVendor"), "0bda\n").unwrap();
+
+        assert_eq!(usb_product_name(net_device.to_str().unwrap()), None);
+    }
+
+    #[test]
+    fn prefers_database_name_over_usb_product_string() {
+        let fixture = sysfs_fixture("resolve-known");
+        let udi = usb_net_device(&fixture, RTL_MODALIAS, "USB 10/100/1000 LAN\n");
+
+        assert_eq!(
+            resolve_device_name(Some(&test_db()), &udi).as_deref(),
+            Some("rtl")
+        );
+    }
+
+    #[test]
+    fn falls_back_to_usb_product_string_for_unknown_device() {
+        let fixture = sysfs_fixture("resolve-unknown");
+        let udi = usb_net_device(&fixture, PIXEL_NCM_MODALIAS, "Pixel 6\n");
+
+        assert_eq!(
+            resolve_device_name(Some(&test_db()), &udi).as_deref(),
+            Some("Pixel 6")
+        );
+    }
 
     fn test_db() -> rusqlite::Connection {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
