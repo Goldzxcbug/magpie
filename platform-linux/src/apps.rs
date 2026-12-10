@@ -1,6 +1,6 @@
 /* src/apps.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,21 +18,53 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZero;
 use std::path::PathBuf;
 
 use freedesktop_icons::{default_theme_gtk, lookup};
+use zbus::names::OwnedUniqueName;
+use zbus::proxy::PropertyStream;
+use zbus::zvariant::OwnedValue;
+use zbus::{Connection, Proxy};
 
 use magpie_platform::apps::{App, Icon, IconKind};
 use magpie_platform::processes::Process;
 use magpie_platform::Mutex;
+
+use crate::sync;
+use crate::util::{async_runtime, stream_peeker, user_bus};
 
 const APP_IGNORELIST: &[&str] = &[
     "guake-prefs",
     "org.codeberg.dnkl.foot-server",
     "org.codeberg.dnkl.footclient",
 ];
+
+const BACKGROUND_MONITOR: &str = "org.freedesktop.background.Monitor";
+
+type BackgroundAppList = Vec<HashMap<String, OwnedValue>>;
+
+async fn background_monitor_owner(bus: &Connection) -> Option<OwnedUniqueName> {
+    let dbus = zbus::fdo::DBusProxy::new(bus).await.ok()?;
+    dbus.get_name_owner(BACKGROUND_MONITOR.try_into().ok()?)
+        .await
+        .ok()
+}
+
+async fn receive_background_apps(
+    bus: &Connection,
+) -> Option<PropertyStream<'static, BackgroundAppList>> {
+    let proxy = Proxy::new(
+        bus,
+        BACKGROUND_MONITOR,
+        "/org/freedesktop/background/monitor",
+        BACKGROUND_MONITOR,
+    )
+    .await
+    .ok()?;
+    Some(proxy.receive_property_changed("BackgroundApps").await)
+}
 
 struct ProcessNewType(Process);
 
@@ -60,8 +92,45 @@ impl app_rummage::Process for ProcessNewType {
 
 pub struct AppCache {
     apps: Vec<App>,
+    background_apps: HashSet<String>,
+    background_apps_owner: Option<OwnedUniqueName>,
+    background_apps_receiver: Option<PropertyStream<'static, BackgroundAppList>>,
     cached_icons: HashMap<String, Icon>,
     unresolved_icons: HashMap<String, String>,
+}
+
+impl AppCache {
+    fn refresh_background_apps(&mut self) {
+        let Some(bus) = user_bus() else {
+            return;
+        };
+        let rt = async_runtime();
+
+        let owner = sync!(rt, background_monitor_owner(bus));
+        if owner != self.background_apps_owner {
+            match owner {
+                Some(_) => log::info!("Background portal is running"),
+                None => log::info!("Background portal stopped"),
+            }
+            self.background_apps.clear();
+            self.background_apps_receiver = match owner {
+                Some(_) => sync!(rt, receive_background_apps(bus)),
+                None => None,
+            };
+            self.background_apps_owner = owner;
+        }
+
+        let Some(stream) = self.background_apps_receiver.as_mut() else {
+            return;
+        };
+        if let Some(list) = sync!(rt, stream_peeker(stream)) {
+            self.background_apps = list
+                .iter()
+                .filter_map(|app| app.get("app_id")?.downcast_ref::<&str>().ok())
+                .map(str::to_owned)
+                .collect();
+        }
+    }
 }
 
 impl magpie_platform::apps::AppCache for AppCache {
@@ -69,11 +138,21 @@ impl magpie_platform::apps::AppCache for AppCache {
     where
         Self: Sized,
     {
-        Self {
+        let mut cache = Self {
             apps: Vec::new(),
+            background_apps: HashSet::new(),
+            background_apps_owner: None,
+            background_apps_receiver: None,
             cached_icons: HashMap::new(),
             unresolved_icons: HashMap::new(),
+        };
+
+        cache.refresh_background_apps();
+        if cache.background_apps_owner.is_none() {
+            log::info!("Background portal is not running");
         }
+
+        cache
     }
 
     fn refresh(&mut self, processes: &Mutex<HashMap<u32, Process>>) {
@@ -107,6 +186,8 @@ impl magpie_platform::apps::AppCache for AppCache {
             }
         }
 
+        self.refresh_background_apps();
+
         self.apps = running_apps
             .drain(..)
             .map(|(app, mut pids)| App {
@@ -117,6 +198,7 @@ impl magpie_platform::apps::AppCache for AppCache {
                     .as_ref()
                     .map(|exec| exec.as_ref().to_string())
                     .unwrap_or(String::new()),
+                background: self.background_apps.contains(app.id.as_ref()),
                 pids: pids.drain(..).map(NonZero::<u32>::get).collect(),
             })
             .collect();

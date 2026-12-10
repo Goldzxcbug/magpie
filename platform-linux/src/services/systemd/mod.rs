@@ -1,6 +1,6 @@
 /* src/services/systemd/mod.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,12 +29,12 @@ use futures_lite::StreamExt;
 use thiserror::Error;
 use zbus::proxy::PropertyStream;
 use zbus::zvariant::OwnedObjectPath;
-use zbus::{zvariant, Connection, Proxy};
+use zbus::{Connection, Proxy};
 
 use magpie_platform::services::Service;
 
 use crate::services::systemd::systemd_manager::UnitFilesChangedStream;
-use crate::util::{is_snap, user_bus};
+use crate::util::{is_snap, poll_stream_now, stream_peeker, user_bus};
 use crate::{async_runtime, sync, system_bus};
 
 use service::{ActiveState, LoadState};
@@ -70,47 +70,6 @@ pub enum SystemDError {
     JournalAddConjunctionError(String),
     #[error("Failed to iterate journal entries: {0}")]
     JournalIterateError(String),
-}
-
-async fn stream_has_contents(stream: &mut UnitFilesChangedStream) -> Option<bool> {
-    use futures::stream::Stream;
-    use std::task::{Context, Poll};
-
-    // Create a dummy context for polling
-    let mut stream = std::pin::pin!(stream);
-
-    // Poll the stream for a next value without blocking
-    match stream
-        .as_mut()
-        .poll_next(&mut Context::from_waker(&futures::task::noop_waker()))
-    {
-        Poll::Ready(Some(_)) => Some(true),
-        Poll::Ready(None) => None,    // Stream ended without values
-        Poll::Pending => Some(false), // No immediate value available
-    }
-}
-
-async fn stream_peeker<T>(stream: &mut PropertyStream<'_, T>) -> Option<T>
-where
-    T: TryFrom<zvariant::OwnedValue>,
-    T::Error: Into<zbus::Error>,
-    T: Unpin,
-{
-    use futures::stream::Stream;
-    use std::task::{Context, Poll};
-
-    // Create a dummy context for polling
-    let mut stream = std::pin::pin!(stream);
-
-    // Poll the stream for a next value without blocking
-    match stream
-        .as_mut()
-        .poll_next(&mut Context::from_waker(&futures::task::noop_waker()))
-    {
-        Poll::Ready(Some(sig)) => sig.get().await.ok(),
-        Poll::Ready(None) => None, // Stream ended without values
-        Poll::Pending => None,     // No immediate value available
-    }
 }
 
 struct ServiceCache {
@@ -354,12 +313,10 @@ impl SystemD {
     pub fn list_services(&mut self) -> Result<HashMap<u64, Service>, SystemDError> {
         let rt = async_runtime();
 
-        let files_changed = if let Some(ref mut file_change_stream) = self.unit_files_changed {
-            sync!(rt, stream_has_contents(file_change_stream))
-        } else {
-            Some(false)
-        }
-        .unwrap_or(false);
+        let files_changed = self
+            .unit_files_changed
+            .as_mut()
+            .is_some_and(|stream| poll_stream_now(stream).is_some());
 
         let mut unit_files = HashMap::new();
 
