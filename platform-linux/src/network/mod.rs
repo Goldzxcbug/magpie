@@ -29,7 +29,6 @@ use crate::{sync, system_bus};
 use interface_iter::InterfaceIter;
 use network_manager::NetworkManagerProxy;
 
-mod device_name;
 mod interface_iter;
 mod ip;
 mod network_manager;

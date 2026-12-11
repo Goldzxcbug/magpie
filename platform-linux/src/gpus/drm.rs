@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 
 use drm::Device as _;
 
+use crate::link_target_name;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bus {
     Pci,
@@ -176,11 +178,6 @@ fn drm_driver_name(node: &Path) -> Option<String> {
             None
         }
     }
-}
-
-fn link_target_name(link: &Path) -> Option<String> {
-    let target = std::fs::canonicalize(link).ok()?;
-    Some(target.file_name()?.to_str()?.to_owned())
 }
 
 fn render_node(device: &Path, dev_dri: &Path) -> (Option<PathBuf>, Option<(u32, u32)>) {

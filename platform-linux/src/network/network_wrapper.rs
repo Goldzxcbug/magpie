@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-use crate::network::device_name::device_name;
+use crate::hw_db::device_name;
 use crate::network::network_manager::NetworkManagerProxy;
 use crate::network::{ip, stats, temperature, util, wireless, TransferStats};
 use crate::sync;

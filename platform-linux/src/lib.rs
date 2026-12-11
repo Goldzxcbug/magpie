@@ -1,6 +1,6 @@
-/* src/apps.rs
+/* src/lib.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,8 +28,10 @@ mod cpu;
 mod disks;
 mod fan;
 mod gpus;
+mod hw_db;
 mod memory;
 mod network;
+mod npus;
 mod processes;
 mod services;
 mod setup_script;
@@ -50,6 +52,7 @@ impl magpie_platform::DataCacheTypes for DataCacheTypes {
     type GpuCache = gpus::GpuCache;
     type MemoryCache = memory::MemoryCache;
     type NetworkCache = network::NetworkCache;
+    type NpuCache = npus::NpuCache;
     type ProcessCache = processes::ProcessCache;
     type ProcessManager = processes::ProcessManager;
     type ServiceCache = services::ServiceCache;

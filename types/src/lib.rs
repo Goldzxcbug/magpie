@@ -1,6 +1,6 @@
-/* src/apps.proto
+/* src/lib.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,6 +35,7 @@ pub mod gpus;
 pub mod ipc;
 pub mod memory;
 pub mod network;
+pub mod npus;
 pub mod processes;
 pub mod services;
 pub mod setup_script;

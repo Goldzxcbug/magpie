@@ -31,6 +31,7 @@ use crate::gpus::GpusRequest;
 use crate::ipc::request::Body;
 use crate::memory::{memory_request, MemoryRequest};
 use crate::network::ConnectionsRequest;
+use crate::npus::NpusRequest;
 use crate::processes::{
     processes_request, ContinueProcessesRequest, HangupProcessesRequest, InterruptProcessesRequest,
     KillProcessesRequest, ProcessesRequest, SuspendProcessesRequest, TerminateProcessesRequest,
@@ -113,6 +114,12 @@ pub fn req_get_gpus() -> Request {
 pub fn req_get_memory(kind: memory_request::Kind) -> Request {
     Request {
         body: Some(Body::GetMemory(MemoryRequest { kind: kind as i32 })),
+    }
+}
+
+pub fn req_get_npus() -> Request {
+    Request {
+        body: Some(Body::GetNpus(NpusRequest {})),
     }
 }
 

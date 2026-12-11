@@ -21,7 +21,7 @@
 use std::ffi::CStr;
 use std::io::Read;
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 
 use zbus::proxy::PropertyStream;
@@ -120,27 +120,15 @@ pub fn for_process_in_proc(mut cb: impl FnMut(&str, u32)) {
     }
 }
 
-pub fn hardware_db() -> &'static Path {
-    static MC_MAGPIE_HW_DB: OnceLock<PathBuf> = OnceLock::new();
-
-    MC_MAGPIE_HW_DB
-        .get_or_init(|| {
-            if let Ok(path) = std::env::var("MC_MAGPIE_HW_DB") {
-                PathBuf::from(path).canonicalize().unwrap_or_else(|e| {
-                    log::error!("Failed to canonicalize hardware database location: {e}. Using default location");
-                    PathBuf::from("/usr/share/missioncenter/hw.db")
-                })
-            } else {
-                log::debug!("MC_MAGPIE_HW_DB not set, using default hardware database location");
-                PathBuf::from("/usr/share/missioncenter/hw.db")
-            }
-        })
-        .as_path()
-}
-
 pub fn is_snap() -> bool {
     static IS_SNAP: OnceLock<bool> = OnceLock::new();
     *IS_SNAP.get_or_init(|| std::env::var_os("SNAP_CONTEXT").is_some())
+}
+
+/// The file name of the canonical target of a sysfs link, e.g. the driver of `device/driver`
+pub fn link_target_name(link: &Path) -> Option<String> {
+    let target = std::fs::canonicalize(link).ok()?;
+    Some(target.file_name()?.to_str()?.to_owned())
 }
 
 pub fn read_bytes_fixed<'a, const LEN: usize>(

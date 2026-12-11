@@ -1,0 +1,71 @@
+/* src/npus.proto
+ *
+ * Copyright 2026 Mission Center Developers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+syntax = "proto2";
+
+package magpie.npus;
+
+// Runtime power management status, from `power/runtime_status`
+enum PowerState {
+  Unknown = 0;
+  Active = 1;
+  Suspending = 2;
+  Suspended = 3;
+  Resuming = 4;
+  Error = 5;
+  // Runtime power management is disabled for the device
+  Unsupported = 6;
+}
+
+message Npu {
+  // Name of the backing sysfs device: the PCI slot for PCI devices
+  required string id = 1;
+  // Kernel driver bound to the device, e.g. `intel_vpu`
+  required string driver = 2;
+  optional string device_name = 3;
+  // PCI vendor and device IDs, 0 when unknown
+  required uint32 vendor_id = 4;
+  required uint32 device_id = 5;
+  // Set only for PCI devices
+  optional string pci_slot = 6;
+
+  // 0 to 100, share of the time between two refreshes in which the NPU was busy
+  optional float utilization_percent = 7;
+  optional uint64 used_memory_bytes = 8;
+  optional uint32 clock_speed_mhz = 9;
+  optional uint32 max_clock_speed_mhz = 10;
+  // Unset when the device reports no runtime power management status
+  optional PowerState power_state = 11;
+}
+
+message NpusRequest {}
+
+message NpusResponse {
+  message NpuList {
+    repeated Npu npus = 1;
+  }
+
+  oneof response {
+    NpuList npus = 1;
+    NpusResponseError error = 2;
+  }
+}
+
+message NpusResponseError {}

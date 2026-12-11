@@ -1,4 +1,4 @@
-/* src/network/device_name.rs
+/* src/hw_db.rs
  *
  * Copyright 2026 Mission Center Developers
  *
@@ -18,11 +18,31 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use rusqlite::{OpenFlags, OptionalExtension};
 
-use crate::hardware_db;
+fn hardware_db() -> &'static Path {
+    static MC_MAGPIE_HW_DB: OnceLock<PathBuf> = OnceLock::new();
+
+    MC_MAGPIE_HW_DB
+        .get_or_init(|| {
+            if let Ok(path) = std::env::var("MC_MAGPIE_HW_DB") {
+                PathBuf::from(path).canonicalize().unwrap_or_else(|e| {
+                    log::error!(
+                        "Failed to canonicalize hardware database location: {e}. \
+                         Using default location"
+                    );
+                    PathBuf::from("/usr/share/missioncenter/hw.db")
+                })
+            } else {
+                log::debug!("MC_MAGPIE_HW_DB not set, using default hardware database location");
+                PathBuf::from("/usr/share/missioncenter/hw.db")
+            }
+        })
+        .as_path()
+}
 
 pub fn device_name(udi: &str) -> Option<String> {
     resolve_device_name(open_hardware_db().as_ref(), udi)

@@ -1,6 +1,6 @@
 /* src/lib.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -36,6 +36,7 @@ use fan::{FanCache, FanHandler};
 use gpus::{Gpu, GpuCache, GpusHandler};
 use memory::{Memory, MemoryCache, MemoryDevice, MemoryHandler};
 use network::{Connection, NetworkCache, NetworkHandler};
+use npus::{Npu, NpuCache, NpusHandler};
 use processes::{NetworkStatsError, Process, ProcessCache, ProcessManager, ProcessesHandler};
 use services::{Service, ServiceCache, ServiceManager, ServicesHandler};
 use setup_script::{RunStatus, ScriptName, SetupScript, SetupScriptHandler};
@@ -50,6 +51,7 @@ pub mod gpus;
 pub mod ipc;
 pub mod memory;
 pub mod network;
+pub mod npus;
 pub mod processes;
 pub mod services;
 pub mod setup_script;
@@ -65,6 +67,7 @@ pub trait DataCacheTypes {
     type GpuCache: GpuCache + Send;
     type MemoryCache: MemoryCache + Send;
     type NetworkCache: NetworkCache + Send;
+    type NpuCache: NpuCache + Send;
     type ProcessCache: ProcessCache + Send;
     type ProcessManager: ProcessManager + Send + Sync;
     type ServiceCache: ServiceCache + Send;
@@ -85,6 +88,7 @@ where
     gpus: GpusHandler<CT::GpuCache>,
     memory: MemoryHandler<CT::MemoryCache>,
     network: NetworkHandler<CT::NetworkCache>,
+    npus: NpusHandler<CT::NpuCache>,
     processes: ProcessesHandler<CT::ProcessCache, CT::ProcessManager>,
     services: ServicesHandler<CT::ServiceCache, CT::ServicesManager>,
     setup_script: SetupScriptHandler<CT::SetupScript>,
@@ -116,6 +120,7 @@ where
             gpus: GpusHandler::new(),
             memory: MemoryHandler::new(),
             network: NetworkHandler::new(),
+            npus: NpusHandler::new(),
             processes: ProcessesHandler::new(),
             services: ServicesHandler::new(),
             setup_script: SetupScriptHandler::new(),
@@ -141,6 +146,7 @@ where
             s.spawn(|_| self.refresh_memory());
             s.spawn(|_| self.refresh_gpus());
             s.spawn(|_| self.refresh_network());
+            s.spawn(|_| self.refresh_npus());
             s.spawn(|_| self.refresh_services());
         });
     }
@@ -154,6 +160,7 @@ where
         self.refresh_memory_async();
         self.refresh_gpus_async();
         self.refresh_network_async();
+        self.refresh_npus_async();
         self.refresh_processes_async();
         self.refresh_services_async();
     }
@@ -229,6 +236,14 @@ where
         self.network.refresh_async(&self.thread_pool);
     }
 
+    pub fn refresh_npus(&'static self) {
+        self.npus.refresh();
+    }
+
+    pub fn refresh_npus_async(&'static self) {
+        self.npus.refresh_async(&self.thread_pool);
+    }
+
     pub fn refresh_processes(&'static self) {
         self.processes.refresh();
     }
@@ -294,6 +309,10 @@ where
 
     pub fn connections(&self) -> HashMap<String, Connection> {
         self.network.local_cache.lock().clone()
+    }
+
+    pub fn npus(&self) -> Vec<Npu> {
+        self.npus.local_cache.lock().clone()
     }
 
     pub fn processes(&self) -> HashMap<u32, Process> {
