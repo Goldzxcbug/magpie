@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use freedesktop_icons::{default_theme_gtk, lookup};
 use zbus::names::OwnedUniqueName;
 use zbus::proxy::PropertyStream;
-use zbus::zvariant::OwnedValue;
+use zbus::OwnedVariant;
 use zbus::{Connection, Proxy};
 
 use magpie_platform::apps::{App, Icon, IconKind};
@@ -43,7 +43,7 @@ const APP_IGNORELIST: &[&str] = &[
 
 const BACKGROUND_MONITOR: &str = "org.freedesktop.background.Monitor";
 
-type BackgroundAppList = Vec<HashMap<String, OwnedValue>>;
+type BackgroundAppList = Vec<HashMap<String, OwnedVariant>>;
 
 async fn background_monitor_owner(bus: &Connection) -> Option<OwnedUniqueName> {
     let dbus = zbus::fdo::DBusProxy::new(bus).await.ok()?;

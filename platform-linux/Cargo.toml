@@ -14,10 +14,10 @@ libc = "0.2"
 libloading = "0.8"
 log = "0.4"
 regex = "1.11"
-sysinfo = "0.39"
+sysinfo = "0.40"
 thiserror = "2.0"
 trim-in-place = "0.2"
-udisks2 = "0.3"
+udisks2 = "0.4"
 vt100 = "0.18"
 virtual-terminal = "0.1"
 futures = "0.3" # used to poll dbus streams (disk impl)
@@ -50,7 +50,7 @@ features = ["drm-support"]
 path = "../platform"
 
 [dependencies.nix]
-version = "0.31"
+version = "0.32"
 features = ["process", "feature"]
 
 [dependencies.phf]
@@ -59,7 +59,7 @@ default-features = false
 features = ["macros"]
 
 [dependencies.rusqlite]
-version = "0.41"
+version = "0.44"
 features = ["bundled"]
 
 [dependencies.serde]
@@ -69,20 +69,21 @@ features = ["derive"]
 [dependencies.tokio]
 version = "1.47"
 default-features = false
-features = ["rt", "macros"]
+features = ["rt", "macros", "sync", "time"]
 
 [dependencies.uucore]
-version = "0.12"
+version = "0.13"
 features = ["fsext"]
 
 [dependencies.zbus]
-version = "5.14"
+version = "6.6"
 default-features = false
-features = ["tokio"]
+features = ["proxy", "tokio"]
 
 [dependencies.upower_dbus]
+package = "upower-zbus"
 git = "https://github.com/pop-os/dbus-settings-bindings.git"
-rev = "eed01dd3609e90e3c8cd043656734c500956c793"
+rev = "6ccc9fbf034220f0142bc907a7d7513b49aba0e1"
 
 [build-dependencies]
 cargo-util = { version = "0.2" }

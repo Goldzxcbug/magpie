@@ -25,7 +25,6 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use zbus::proxy::PropertyStream;
-use zbus::zvariant;
 
 use libc::{c_longlong, c_ulonglong};
 
@@ -250,18 +249,14 @@ pub async fn stream_has_contents<T>(
     stream: &mut PropertyStream<'_, T>,
 ) -> Option<Result<T, zbus::Error>>
 where
-    T: TryFrom<zvariant::OwnedValue>,
-    T::Error: Into<zbus::Error>,
-    T: Unpin,
+    T: serde::de::DeserializeOwned + zbus::Type + Unpin,
 {
     Some(poll_stream_now(stream)?.get().await)
 }
 
 pub async fn stream_peeker<T>(stream: &mut PropertyStream<'_, T>) -> Option<T>
 where
-    T: TryFrom<zvariant::OwnedValue>,
-    T::Error: Into<zbus::Error>,
-    T: Unpin,
+    T: serde::de::DeserializeOwned + zbus::Type + Unpin,
 {
     stream_has_contents(stream).await.and_then(|v| v.ok())
 }

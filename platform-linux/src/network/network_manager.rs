@@ -1,6 +1,6 @@
 /* src/network/network_manager.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,5 +26,5 @@ use zbus::proxy;
     default_path = "/org/freedesktop/NetworkManager"
 )]
 pub trait NetworkManager {
-    fn get_device_by_ip_iface(&self, iface: &str) -> zbus::Result<zbus::zvariant::OwnedObjectPath>;
+    fn get_device_by_ip_iface(&self, iface: &str) -> zbus::Result<zbus::OwnedObjectPath>;
 }

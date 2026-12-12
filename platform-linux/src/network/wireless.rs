@@ -19,7 +19,7 @@
  */
 
 use tokio::runtime::Handle;
-use zbus::zvariant::OwnedObjectPath;
+use zbus::OwnedObjectPath;
 use zbus::Proxy;
 
 use crate::sync;

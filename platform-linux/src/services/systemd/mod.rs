@@ -28,7 +28,7 @@ use ahash::AHasher;
 use futures_lite::StreamExt;
 use thiserror::Error;
 use zbus::proxy::PropertyStream;
-use zbus::zvariant::OwnedObjectPath;
+use zbus::OwnedObjectPath;
 use zbus::{Connection, Proxy};
 
 use magpie_platform::services::Service;

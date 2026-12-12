@@ -1,6 +1,6 @@
 /* src/cpu/cpu.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,9 +28,15 @@ use crate::read_u64;
 pub fn name() -> &'static str {
     static NAME: OnceLock<String> = OnceLock::new();
     NAME.get_or_init(|| {
-        let s = System::new_with_specifics(
+        let s = match System::new_with_specifics(
             RefreshKind::nothing().with_cpu(CpuRefreshKind::everything()),
-        );
+        ) {
+            Ok(s) => s,
+            Err(e) => {
+                log::error!("Failed to read the CPU name: {e}");
+                return String::new();
+            }
+        };
         s.cpus()
             .iter()
             .next()

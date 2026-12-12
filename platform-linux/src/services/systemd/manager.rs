@@ -1,6 +1,6 @@
 /* src/services/systemd/manager.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,7 +26,7 @@ use std::sync::{Arc, OnceLock};
 
 use libloading::{Library, Symbol};
 use zbus::proxy::MethodFlags;
-use zbus::zvariant::DynamicTuple;
+use zbus::DynamicTuple;
 use zbus::{Connection, Proxy};
 
 use crate::{async_runtime, sync, system_bus, user_bus};
@@ -424,7 +424,7 @@ async fn daemon_reload(proxy: &Proxy<'static>) -> zbus::Result<Option<()>> {
     let reply = proxy
         .call_with_flags(
             "Reload",
-            MethodFlags::AllowInteractiveAuth.into(),
+            MethodFlags::ALLOW_INTERACTIVE_AUTH,
             &DynamicTuple(()),
         )
         .await?;

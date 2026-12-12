@@ -1,6 +1,6 @@
 /* src/disks/smart_data.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,7 +24,7 @@ use tokio::runtime::Handle;
 use udisks2::ata::AtaProxy;
 use udisks2::nvme::controller::ControllerProxy;
 use udisks2::Object;
-use zbus::zvariant::{Array, OwnedValue};
+use zbus::{Array, OwnedVariant, Variant};
 
 use magpie_platform::disks::{
     DiskSmartAtaAttribute, DiskSmartData, DiskSmartDataAta, DiskSmartDataNvme,
@@ -32,6 +32,18 @@ use magpie_platform::disks::{
 };
 
 use crate::sync;
+
+type AtaSmartAttribute = (
+    u8,
+    String,
+    u16,
+    i32,
+    i32,
+    i32,
+    i64,
+    i32,
+    HashMap<String, OwnedVariant>,
+);
 
 pub fn smart_data(rt: &Handle, drive: &Object, disk_id: &str) -> Option<DiskSmartData> {
     if let Ok(ata) = sync!(rt, drive.drive_ata()) {
@@ -46,7 +58,14 @@ pub fn smart_data(rt: &Handle, drive: &Object, disk_id: &str) -> Option<DiskSmar
 }
 
 fn ata_smart_data(rt: &Handle, ata: AtaProxy, disk_id: &str) -> Option<DiskSmartData> {
-    let attributes = match sync!(rt, ata.smart_get_attributes(HashMap::new())) {
+    // udisks2's typed attributes fail to decode `pretty_unit`, which udisks sends as an `i32`
+    let attributes = match sync!(
+        rt,
+        ata.inner().call::<_, _, Vec<AtaSmartAttribute>>(
+            "SmartGetAttributes",
+            &(HashMap::<&str, Variant>::new(),)
+        )
+    ) {
         Ok(res) => res,
         Err(e) => {
             log::error!("Failed to find ata interface {disk_id}: {e}",);
@@ -58,9 +77,12 @@ fn ata_smart_data(rt: &Handle, ata: AtaProxy, disk_id: &str) -> Option<DiskSmart
 
     result.powered_on_seconds = sync!(rt, ata.smart_power_on_seconds()).unwrap_or(0);
     result.last_update_time = sync!(rt, ata.smart_updated()).unwrap_or(0);
-    let test_result: Option<DiskSmartTestResult> = sync!(rt, ata.smart_selftest_status())
-        .ok()
-        .and_then(|tr| tr.as_str().try_into().ok());
+    let test_result: Option<DiskSmartTestResult> = sync!(
+        rt,
+        ata.inner().get_property::<String>("SmartSelftestStatus")
+    )
+    .ok()
+    .and_then(|tr| tr.as_str().try_into().ok());
     result.test_result = test_result.map(|tr| tr as i32);
 
     let mut ata_smart_data = DiskSmartDataAta::default();
@@ -90,7 +112,16 @@ fn nvme_smart_data<'a>(
     controller: ControllerProxy<'a>,
     disk_id: &str,
 ) -> Option<DiskSmartData> {
-    let attributes = match sync!(rt, controller.smart_get_attributes(HashMap::new())) {
+    // udisks leaves out some keys when they are zero, and udisks2's typed attributes require all
+    let attributes = match sync!(
+        rt,
+        controller
+            .inner()
+            .call::<_, _, HashMap<String, OwnedVariant>>(
+                "SmartGetAttributes",
+                &(HashMap::<&str, Variant>::new(),)
+            )
+    ) {
         Ok(res) => res,
         Err(e) => {
             log::error!("Failed to get attributes for {disk_id}: {e}",);
@@ -102,9 +133,14 @@ fn nvme_smart_data<'a>(
 
     result.powered_on_seconds = sync!(rt, controller.smart_power_on_hours()).unwrap_or(0) * 3600;
     result.last_update_time = sync!(rt, controller.smart_updated()).unwrap_or(0);
-    let test_result: Option<DiskSmartTestResult> = sync!(rt, controller.smart_selftest_status())
-        .ok()
-        .and_then(|tr| tr.as_str().try_into().ok());
+    let test_result: Option<DiskSmartTestResult> = sync!(
+        rt,
+        controller
+            .inner()
+            .get_property::<String>("SmartSelftestStatus")
+    )
+    .ok()
+    .and_then(|tr| tr.as_str().try_into().ok());
     result.test_result = test_result.map(|tr| tr as i32);
 
     let mut nvme_smart_data = DiskSmartDataNvme::default();
@@ -150,7 +186,7 @@ fn nvme_smart_data<'a>(
         .and_then(|v| v.try_into().ok());
 
     if let Some(temp_sensors) = attributes.get("temp_sensors") {
-        match <&OwnedValue as TryInto<&Array>>::try_into(temp_sensors) {
+        match <&OwnedVariant as TryInto<&Array>>::try_into(temp_sensors) {
             Ok(temp_sensors) => {
                 nvme_smart_data.temp_sensors = temp_sensors
                     .iter()

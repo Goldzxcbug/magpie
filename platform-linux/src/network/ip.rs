@@ -18,9 +18,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+use std::collections::HashMap;
+
 use tokio::runtime::Handle;
-use zbus::zvariant::{Array, Dict, OwnedObjectPath};
-use zbus::Proxy;
+use zbus::{OwnedObjectPath, OwnedVariant, Proxy};
 
 use crate::sync;
 
@@ -96,25 +97,18 @@ fn ip_address(
         }
     };
 
-    match sync!(rt, config_proxy.get_property::<Array>("AddressData")) {
-        Ok(arr) => {
-            for address in arr.inner() {
-                let Ok(address) = address.downcast_ref::<Dict>() else {
+    match sync!(
+        rt,
+        config_proxy.get_property::<Vec<HashMap<String, OwnedVariant>>>("AddressData")
+    ) {
+        Ok(addresses) => {
+            for address in addresses {
+                let Some(value) = address.get("address") else {
                     continue;
                 };
 
-                for (key, value) in address.iter() {
-                    let Ok(key) = key.downcast_ref::<&str>() else {
-                        continue;
-                    };
-
-                    if key == "address" {
-                        let Ok(value) = value.downcast_ref::<&str>() else {
-                            continue;
-                        };
-
-                        return Some(value.to_owned());
-                    }
+                if let Ok(value) = value.downcast_ref::<&str>() {
+                    return Some(value.to_owned());
                 }
             }
         }

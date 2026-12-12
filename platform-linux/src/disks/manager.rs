@@ -1,6 +1,6 @@
 /* src/disks/manager.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,7 +25,7 @@ use std::path::Path;
 use arrayvec::ArrayString;
 use glob::glob;
 use tokio::runtime::Handle;
-use zbus::zvariant::Value;
+use zbus::Variant;
 
 use magpie_platform::disks::{
     DiskSmartData, DisksResponseErrorBlocker, DisksResponseErrorEjectFailed,
@@ -177,7 +177,7 @@ fn unmount(
     rt: &Handle,
     udisks2: &udisks2::Client,
     id: &str,
-    options: &HashMap<&str, Value>,
+    options: &HashMap<&str, Variant>,
     processes: &Mutex<HashMap<u32, Process>>,
 ) -> Result<(), Vec<DisksResponseErrorBlocker>> {
     let fsobject = match udisks2.object(format!("/org/freedesktop/UDisks2/block_devices/{id}",)) {

@@ -33,7 +33,7 @@ use udisks2::partitiontable::PartitionTableProxy;
 use udisks2::{Client, Object};
 use uucore::fsext::{statfs, FsUsage, MountInfo};
 use zbus::proxy::PropertyStream;
-use zbus::zvariant::OwnedObjectPath;
+use zbus::OwnedObjectPath;
 
 use magpie_platform::disks::{Disk, PartitionInfo};
 

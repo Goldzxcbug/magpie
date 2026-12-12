@@ -33,7 +33,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use futures::stream::Stream;
 
 use zbus::proxy::PropertyStream;
-use zbus::zvariant::ObjectPath;
+use zbus::ObjectPath;
 
 use upower_dbus::{BatteryType, DeviceAddedStream, DeviceProxy, DeviceRemovedStream, UPowerProxy};
 

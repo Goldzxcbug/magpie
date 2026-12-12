@@ -1,6 +1,6 @@
 /* src/services/systemd/service.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,8 +19,8 @@
  */
 
 use zbus::proxy::MethodFlags;
-use zbus::zvariant::{Array, DynamicTuple, OwnedObjectPath, Signature};
 use zbus::Proxy;
+use zbus::{Array, DynamicTuple, OwnedObjectPath, Signature};
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum LoadState {
@@ -76,7 +76,7 @@ pub async fn start(
     let reply = proxy
         .call_with_flags(
             "StartUnit",
-            MethodFlags::AllowInteractiveAuth.into(),
+            MethodFlags::ALLOW_INTERACTIVE_AUTH,
             &DynamicTuple((name, mode)),
         )
         .await?;
@@ -91,7 +91,7 @@ pub async fn stop(
     let reply = proxy
         .call_with_flags(
             "StopUnit",
-            MethodFlags::AllowInteractiveAuth.into(),
+            MethodFlags::ALLOW_INTERACTIVE_AUTH,
             &DynamicTuple((name, mode)),
         )
         .await?;
@@ -106,7 +106,7 @@ pub async fn restart(
     let reply = proxy
         .call_with_flags(
             "RestartUnit",
-            MethodFlags::AllowInteractiveAuth.into(),
+            MethodFlags::ALLOW_INTERACTIVE_AUTH,
             &DynamicTuple((name, mode)),
         )
         .await?;
@@ -123,7 +123,7 @@ pub async fn enable(
     let reply = proxy
         .call_with_flags(
             "EnableUnitFiles",
-            MethodFlags::AllowInteractiveAuth.into(),
+            MethodFlags::ALLOW_INTERACTIVE_AUTH,
             &DynamicTuple((files, false, true)),
         )
         .await?;
@@ -140,7 +140,7 @@ pub async fn disable(
     let reply = proxy
         .call_with_flags(
             "DisableUnitFiles",
-            MethodFlags::AllowInteractiveAuth.into(),
+            MethodFlags::ALLOW_INTERACTIVE_AUTH,
             &DynamicTuple((files, false)),
         )
         .await?;
