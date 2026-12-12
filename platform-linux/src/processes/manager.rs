@@ -19,24 +19,14 @@
  */
 
 use std::process::Command;
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use libc::c_int;
 
 use crate::util::ELEVATION_COMMAND;
 
-pub struct ProcessManager;
-
-macro_rules! send_signal {
-    ($pids: expr, $signal: expr) => {
-        if !Self::send_signals(&$pids, $signal) {
-            log::warn!(
-                "Failed to send signal {} to {:?}, trying elevated",
-                $signal,
-                $pids
-            );
-            Self::send_elevated_signals(&$pids, $signal);
-        }
-    };
+pub struct ProcessManager {
+    elevated_signals: Sender<(Vec<u32>, c_int)>,
 }
 
 impl magpie_platform::processes::ProcessManager for ProcessManager {
@@ -44,67 +34,121 @@ impl magpie_platform::processes::ProcessManager for ProcessManager {
     where
         Self: Sized,
     {
-        Self {}
+        let (elevated_signals, receiver) = mpsc::channel();
+
+        if let Err(error) = std::thread::Builder::new()
+            .name("elevated-signals".to_owned())
+            .spawn(move || Self::run_elevated_signals(receiver))
+        {
+            log::error!("Failed to spawn elevated signal thread: {error}");
+        }
+
+        Self { elevated_signals }
     }
 
     fn terminate_processes(&self, pids: Vec<u32>) {
-        send_signal!(pids, libc::SIGTERM);
+        self.send_signal(pids, libc::SIGTERM);
     }
 
     fn kill_processes(&self, pids: Vec<u32>) {
-        send_signal!(pids, libc::SIGKILL);
+        self.send_signal(pids, libc::SIGKILL);
     }
 
     fn interrupt_processes(&self, pids: Vec<u32>) {
-        send_signal!(pids, libc::SIGINT);
+        self.send_signal(pids, libc::SIGINT);
     }
 
     fn signal_user_one_processes(&self, pids: Vec<u32>) {
-        send_signal!(pids, libc::SIGUSR1);
+        self.send_signal(pids, libc::SIGUSR1);
     }
 
     fn signal_user_two_processes(&self, pids: Vec<u32>) {
-        send_signal!(pids, libc::SIGUSR2);
+        self.send_signal(pids, libc::SIGUSR2);
     }
 
     fn hangup_processes(&self, pids: Vec<u32>) {
-        send_signal!(pids, libc::SIGHUP);
+        self.send_signal(pids, libc::SIGHUP);
     }
 
     fn continue_processes(&self, pids: Vec<u32>) {
-        send_signal!(pids, libc::SIGCONT);
+        self.send_signal(pids, libc::SIGCONT);
     }
 
     fn suspend_processes(&self, pids: Vec<u32>) {
-        send_signal!(pids, libc::SIGSTOP);
+        self.send_signal(pids, libc::SIGSTOP);
     }
 }
 
 impl ProcessManager {
-    fn send_signals(pids: &Vec<u32>, signal: c_int) -> bool {
-        let mut success = true;
-
-        for pid in pids {
-            let sig = unsafe { libc::kill(*pid as i32, signal) };
-
-            success = success && sig == 0;
+    fn send_signal(&self, pids: Vec<u32>, signal: c_int) {
+        let denied = Self::send_signals(&pids, signal);
+        if !denied.is_empty() {
+            log::warn!("Permission denied sending signal {signal} to {denied:?}, trying elevated");
+            self.send_elevated_signals(denied, signal);
         }
-
-        success
     }
 
-    fn send_elevated_signals(pids: &[u32], signal: c_int) {
-        let mut command = Command::new(ELEVATION_COMMAND[0]);
-        let command = command
-            .arg(ELEVATION_COMMAND[1])
-            .arg("kill")
-            .arg(format!("-{}", signal))
-            .args(pids.iter().map(|pid| pid.to_string()));
+    fn send_signals(pids: &[u32], signal: c_int) -> Vec<u32> {
+        let mut denied = Vec::new();
 
-        let status = command.status();
+        for &pid in pids {
+            // PID 0 and values above i32::MAX would turn into process group or
+            // "every process" targets once passed to kill(2).
+            let Some(raw_pid) = i32::try_from(pid).ok().filter(|p| *p > 0) else {
+                log::warn!("Refusing to send signal {signal} to invalid PID {pid}");
+                continue;
+            };
 
-        if let Err(error) = status {
-            log::error!("Failed to send elevated signal command: {:?}", error);
+            if unsafe { libc::kill(raw_pid, signal) } == 0 {
+                continue;
+            }
+
+            let error = std::io::Error::last_os_error();
+            match error.raw_os_error() {
+                Some(libc::EPERM) => denied.push(pid),
+                Some(libc::ESRCH) => {
+                    log::debug!("Process {pid} exited before signal {signal} was sent");
+                }
+                _ => log::warn!("Failed to send signal {signal} to {pid}: {error}"),
+            }
+        }
+
+        denied
+    }
+
+    fn send_elevated_signals(&self, pids: Vec<u32>, signal: c_int) {
+        if let Err(error) = self.elevated_signals.send((pids, signal)) {
+            log::error!("Failed to queue elevated signal: {error}");
+        }
+    }
+
+    fn run_elevated_signals(receiver: Receiver<(Vec<u32>, c_int)>) {
+        for (pids, signal) in receiver {
+            let pids = Self::send_signals(&pids, signal);
+            if pids.is_empty() {
+                continue;
+            }
+
+            let status = Command::new(ELEVATION_COMMAND[0])
+                .arg(ELEVATION_COMMAND[1])
+                .arg("kill")
+                .arg(format!("-{}", signal))
+                .args(pids.iter().map(|pid| pid.to_string()))
+                .status();
+
+            match status {
+                Ok(status) if !status.success() => {
+                    if status.code() == Some(126) {
+                        log::debug!("Elevation password prompt dismissed");
+                    } else {
+                        log::warn!("Elevated kill exited with {status}");
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    log::error!("Failed to send elevated signal command: {error}");
+                }
+            }
         }
     }
 }
