@@ -1,0 +1,12 @@
+diff --git a/src/extract_gpuinfo_intel.c b/src/extract_gpuinfo_intel.c
+index 50dd914..4f84805 100644
+--- a/src/extract_gpuinfo_intel.c
++++ b/src/extract_gpuinfo_intel.c
+@@ -19,6 +19,7 @@
+  *
+  */
+ 
++#include "nvtop/common.h"
+ #include "nvtop/device_discovery.h"
+ #include "nvtop/extract_gpuinfo_common.h"
+ #include "nvtop/extract_processinfo_fdinfo.h"

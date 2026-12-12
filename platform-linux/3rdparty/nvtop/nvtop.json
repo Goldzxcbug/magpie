@@ -1,8 +1,8 @@
 {
   "package-name": "nvtop",
-  "directory": "nvtop-71094a9f7dfbfe7cbe9faebfdf055e580a034283",
-  "source-url": "https://github.com/Syllo/nvtop/archive/71094a9f7dfbfe7cbe9faebfdf055e580a034283.tar.gz",
-  "source-hash": "a6f3df5615aa69853bb13b5b9641d6620944f05827d092eb16395c04377f88de",
+  "directory": "nvtop-d189acfae5d9a14d2c5522f417c35038a5a86443",
+  "source-url": "https://github.com/Syllo/nvtop/archive/d189acfae5d9a14d2c5522f417c35038a5a86443.tar.gz",
+  "source-hash": "4b9a706b0cb78d0039b59fa1bd6c9ab21b180e3439929a8358e274c7e693b6c6",
   "patches": [
     "patches/nvtop-amdgpu-h.patch",
     "patches/nvtop-amdgpu_drm-h.patch",
@@ -15,6 +15,7 @@
     "patches/nvtop-no-drmGetDevices2.patch",
     "patches/nvtop-xf86drm-h.patch",
     "patches/nvtop-msm-utils-array-size.patch",
-    "patches/nvtop-intel-unref-bridge-device.patch"
+    "patches/nvtop-amdgpu-sysfs-pcie-link.patch",
+    "patches/nvtop-intel-include-common.patch"
   ]
 }

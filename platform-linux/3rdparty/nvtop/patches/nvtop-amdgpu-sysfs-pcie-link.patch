@@ -1,0 +1,19 @@
+diff --git a/src/extract_gpuinfo_amdgpu.c b/src/extract_gpuinfo_amdgpu.c
+index 0818006..b69a6bc 100644
+--- a/src/extract_gpuinfo_amdgpu.c
++++ b/src/extract_gpuinfo_amdgpu.c
+@@ -1149,11 +1149,9 @@ static void gpuinfo_amdgpu_refresh_dynamic_info(struct gpu_info *_gpu_info) {
+   // firmware reports it: it bounds the link as well.
+   nvtop_pcie_link curr_link_characteristics, firmware_link;
+   bool link_valid = nvtop_device_current_pcie_link(gpu_info->amdgpuDevice, &curr_link_characteristics) >= 0;
+-  if (amdgpu_gpu_metrics_pcie_link(gpu_metrics, gpu_metrics_size, &firmware_link)) {
+-    if (!link_valid || firmware_link.speed < curr_link_characteristics.speed)
+-      curr_link_characteristics.speed = firmware_link.speed;
+-    if (!link_valid || firmware_link.width < curr_link_characteristics.width)
+-      curr_link_characteristics.width = firmware_link.width;
++  // The kernel reports the Gen 5 link of RDNA4 cards as Gen 1 in gpu_metrics, so it is only a fallback
++  if (!link_valid && amdgpu_gpu_metrics_pcie_link(gpu_metrics, gpu_metrics_size, &firmware_link)) {
++    curr_link_characteristics = firmware_link;
+     link_valid = true;
+   }
+   if (link_valid) {

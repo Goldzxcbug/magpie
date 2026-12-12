@@ -288,6 +288,7 @@ fn build_nvtop(src_dir: &std::path::Path) -> Result<(), Box<dyn std::error::Erro
             src_dir.join("src/extract_gpuinfo_tpu.c"),
             src_dir.join("src/extract_npuinfo_rockchip.c"),
             src_dir.join("src/extract_gpuinfo_amdgpu.c"),
+            src_dir.join("src/extract_gpuinfo_amdgpu_metrics.c"),
             src_dir.join("src/extract_gpuinfo_amdgpu_utils.c"),
             src_dir.join("src/extract_gpuinfo_intel.c"),
             src_dir.join("src/extract_gpuinfo_intel_i915.c"),
