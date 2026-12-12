@@ -1,6 +1,6 @@
 /* build.rs
  *
- * Copyright 2025 Mission Center Developers
+ * Copyright 2026 Mission Center Developers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -141,10 +141,14 @@ fn prepare_third_party_sources(
     ));
     println!("cargo:rerun-if-changed={}", third_party_path.display());
 
-    let mut out_dir = std::env::var("OUT_DIR")?;
-    out_dir.push_str("/../../native");
+    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
+    let build_dir = out_dir
+        .ancestors()
+        .find(|dir| dir.file_name().is_some_and(|name| name == "build"))
+        .ok_or("OUT_DIR is not inside a `build` directory")?;
+    let out_dir = build_dir.join("native");
     std::fs::create_dir_all(&out_dir)?;
-    let out_dir = std::path::PathBuf::from(out_dir).canonicalize()?;
+    let out_dir = out_dir.canonicalize()?;
 
     let mut result = HashMap::new();
 

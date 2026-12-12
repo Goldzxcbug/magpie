@@ -31,7 +31,7 @@ stages:
   install_deps:
     - apt-get install -y build-essential curl cmake meson ninja-build git libdrm-dev libgbm-dev libudev-dev pkg-config
 
-    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain=1.99.1 -y
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain=1.100.1 -y
     - export PATH="$HOME/.cargo/bin:$PATH"
 
 build-job-x86:
