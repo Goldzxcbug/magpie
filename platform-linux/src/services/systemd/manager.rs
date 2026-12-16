@@ -20,7 +20,6 @@
 
 use std::num::NonZeroU32;
 use std::slice::from_raw_parts;
-use std::str::from_utf8_unchecked;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
@@ -305,10 +304,14 @@ impl ServiceManager {
                     break;
                 }
 
-                let message =
-                    unsafe { from_utf8_unchecked(from_raw_parts(data as *const u8, length)) }[8..]
-                        .to_owned();
-                messages.push(message);
+                if data.is_null() {
+                    continue;
+                }
+
+                let field = unsafe { from_raw_parts(data as *const u8, length) };
+                if let Some(payload) = field.strip_prefix(b"MESSAGE=") {
+                    messages.push(String::from_utf8_lossy(payload).into_owned());
+                }
             }
         }
 
