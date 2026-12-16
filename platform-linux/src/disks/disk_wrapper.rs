@@ -831,7 +831,9 @@ impl DiskWrapper {
             return None;
         }
 
-        read_u64(size_file.as_str(), "disk size").filter(|&cap| cap != 0)
+        read_u64(size_file.as_str(), "disk size")
+            .filter(|&cap| cap != 0)
+            .map(|cap| cap * 512)
     }
 
     async fn get_ejectable(&mut self) -> bool {
