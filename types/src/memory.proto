@@ -85,6 +85,10 @@ message Memory {
   required uint64 zram_orig_size = 58;   // Original uncompressed data size
   required uint64 zram_compr_size = 59;  // Compressed data size
   required uint64 zram_mem_used = 60;    // Total memory allocated by zram
+
+  // Highest DIMM temperature in milliKelvin reported by a RAM temperature
+  // sensor (`jc42` for DDR4, `spd5118` for DDR5), if any is present
+  optional uint32 temperature_milli_k = 61;
 }
 
 message MemoryDevice {

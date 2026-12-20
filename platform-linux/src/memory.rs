@@ -25,6 +25,8 @@ use std::process::Command;
 use glob::glob;
 use magpie_platform::memory::{Memory, MemoryDevice};
 
+use crate::util::{read_i64, MK_TO_0_C};
+
 /// Read zram compression statistics from /sys/block/zram*/mm_stat
 /// Aggregates stats across all zram devices
 fn read_zram_stats(memory: &mut Memory) {
@@ -56,6 +58,55 @@ fn read_zram_stats(memory: &mut Memory) {
             }
         }
     }
+}
+
+/// hwmon driver names that report DIMM temperatures:
+/// `jc42` for DDR4 and `spd5118` for DDR5.
+const RAM_TEMP_HWMON_NAMES: [&str; 2] = ["jc42", "spd5118"];
+
+/// Reads the highest temperature reported by any RAM temperature sensor,
+/// in milliKelvin.
+///
+/// Sensors cannot be reliably matched to the DIMMs they belong to, so the
+/// maximum reading across all matched sensors is used.
+fn read_memory_temperature() -> Option<u32> {
+    let dir = match std::fs::read_dir("/sys/class/hwmon") {
+        Ok(d) => d,
+        Err(e) => {
+            log::warn!("Failed to open `/sys/class/hwmon`: {e}");
+            return None;
+        }
+    };
+
+    let mut max_temp_milli_c: Option<i64> = None;
+
+    for entry in dir.filter_map(Result::ok) {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+
+        let name = match std::fs::read_to_string(path.join("name")) {
+            Ok(name) => name.trim().to_ascii_lowercase(),
+            Err(_) => continue,
+        };
+        if !RAM_TEMP_HWMON_NAMES.contains(&name.as_str()) {
+            continue;
+        }
+
+        let temp_path = path.join("temp1_input");
+        let milli_celsius = match read_i64(temp_path.to_string_lossy().as_ref(), "RAM temperature")
+        {
+            Some(temp) => temp,
+            None => continue,
+        };
+
+        if max_temp_milli_c.is_none_or(|max| milli_celsius > max) {
+            max_temp_milli_c = Some(milli_celsius);
+        }
+    }
+
+    max_temp_milli_c.map(|temp| (temp + MK_TO_0_C) as u32)
 }
 
 fn update_zfs_arc_usage(memory: &mut Memory) {
@@ -212,6 +263,7 @@ fn refresh_memory(memory: &mut Memory) {
 
     read_zram_stats(memory);
     update_zfs_arc_usage(memory);
+    memory.temperature_milli_k = read_memory_temperature();
 }
 
 pub fn read_memory_device_info(devices: &mut Vec<MemoryDevice>) -> u64 {
