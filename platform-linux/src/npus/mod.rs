@@ -195,6 +195,7 @@ impl magpie_platform::npus::NpuCache for NpuCache {
         }
 
         self.npus = self.devices.values().map(|d| d.npu.clone()).collect();
+        crate::container_compat::npu::append_fallback_npus(&mut self.npus);
         self.npus.sort_unstable_by(|a, b| a.id.cmp(&b.id));
     }
 

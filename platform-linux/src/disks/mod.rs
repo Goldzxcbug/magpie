@@ -53,6 +53,7 @@ pub struct DisksCache {
 
     disks: Vec<Disk>,
     disk_wrappers: HashMap<String, DiskWrapper>,
+    fallback: crate::container_compat::disks::SysfsDiskFallback,
 }
 
 impl magpie_platform::disks::DisksCache for DisksCache {
@@ -69,6 +70,7 @@ impl magpie_platform::disks::DisksCache for DisksCache {
                     udisks2: None,
                     disks: Default::default(),
                     disk_wrappers: HashMap::new(),
+                    fallback: Default::default(),
                 };
             }
         };
@@ -87,6 +89,7 @@ impl magpie_platform::disks::DisksCache for DisksCache {
             udisks2,
             disks: Default::default(),
             disk_wrappers: HashMap::new(),
+            fallback: Default::default(),
         }
     }
 
@@ -168,6 +171,7 @@ impl magpie_platform::disks::DisksCache for DisksCache {
             .values()
             .map(|v| v.disk.clone())
             .collect();
+        self.fallback.refresh(&mut self.disks);
     }
 
     fn cached_entries(&self) -> &[Disk] {

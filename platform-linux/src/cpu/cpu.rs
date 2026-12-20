@@ -34,14 +34,16 @@ pub fn name() -> &'static str {
             Ok(s) => s,
             Err(e) => {
                 log::error!("Failed to read the CPU name: {e}");
-                return String::new();
+                return crate::container_compat::cpu::resolve_name("").unwrap_or_default();
             }
         };
-        s.cpus()
+        let brand = s
+            .cpus()
             .iter()
             .next()
             .map(|cpu| cpu.brand().replace("(R)", "®").replace("(TM)", "™"))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        crate::container_compat::cpu::resolve_name(&brand).unwrap_or(brand)
     })
     .as_str()
 }
@@ -87,7 +89,7 @@ pub fn temperature() -> Option<f32> {
         Ok(d) => d,
         Err(e) => {
             log::warn!("Failed to open `/sys/class/hwmon`: {e}");
-            return None;
+            return crate::container_compat::cpu::temperature();
         }
     };
 
@@ -128,5 +130,5 @@ pub fn temperature() -> Option<f32> {
         });
     }
 
-    None
+    crate::container_compat::cpu::temperature()
 }

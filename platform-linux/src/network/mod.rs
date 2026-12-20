@@ -53,6 +53,7 @@ pub struct NetworkCache {
     connections: HashMap<String, Connection>,
 
     stats_cache: HashMap<String, TransferStats>,
+    fallback: crate::container_compat::network::SysfsNetworkFallback,
 }
 
 impl magpie_platform::network::NetworkCache for NetworkCache {
@@ -87,13 +88,18 @@ impl magpie_platform::network::NetworkCache for NetworkCache {
             connections: Default::default(),
 
             stats_cache: HashMap::new(),
+            fallback: Default::default(),
         }
     }
 
     fn refresh(&mut self) {
         let proxy = match &self.proxy {
             Some(p) => p,
-            None => return,
+            None => {
+                self.connections.clear();
+                self.fallback.refresh(&mut self.connections);
+                return;
+            }
         };
 
         let system_bus = match system_bus() {
@@ -102,6 +108,8 @@ impl magpie_platform::network::NetworkCache for NetworkCache {
                 log::warn!(
                     "Failed to connect to system bus, network information will not be available"
                 );
+                self.connections.clear();
+                self.fallback.refresh(&mut self.connections);
                 return;
             }
         };
@@ -140,6 +148,10 @@ impl magpie_platform::network::NetworkCache for NetworkCache {
                 .insert(if_name.to_string(), network.connection.clone());
             self.connection_wrappers
                 .insert(if_name.to_string(), network);
+        }
+
+        if self.connections.is_empty() {
+            self.fallback.refresh(&mut self.connections);
         }
 
         self.stats_cache

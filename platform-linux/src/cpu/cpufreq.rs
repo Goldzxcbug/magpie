@@ -48,7 +48,7 @@ pub fn base() -> Option<u64> {
         return Some(freq * 1000);
     }
 
-    None
+    crate::container_compat::cpu::base_freq_khz()
 }
 
 // Adapted from `sysinfo` crate, linux/cpu.rs:415

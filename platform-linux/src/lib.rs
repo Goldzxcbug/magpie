@@ -24,6 +24,7 @@ mod about;
 mod apps;
 mod battery;
 mod config_dir;
+mod container_compat;
 mod cpu;
 mod disks;
 mod fan;

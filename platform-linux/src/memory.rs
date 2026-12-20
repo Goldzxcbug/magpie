@@ -263,7 +263,8 @@ fn refresh_memory(memory: &mut Memory) {
 
     read_zram_stats(memory);
     update_zfs_arc_usage(memory);
-    memory.temperature_milli_k = read_memory_temperature();
+    memory.temperature_milli_k =
+        read_memory_temperature().or_else(crate::container_compat::memory::temperature_milli_k);
 }
 
 pub fn read_memory_device_info(devices: &mut Vec<MemoryDevice>) -> u64 {

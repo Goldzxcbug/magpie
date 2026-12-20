@@ -207,6 +207,7 @@ pub struct GpuCache {
     devices: HashMap<usize, GpuDevice>,
     gpus: HashMap<String, Gpu>,
     proc_refresh_counter: u8,
+    kgsl: crate::container_compat::gpu::KgslGpuBackend,
 }
 
 impl magpie_platform::gpus::GpuCache for GpuCache {
@@ -360,15 +361,33 @@ impl magpie_platform::gpus::GpuCache for GpuCache {
             }
         }
 
+        let vulkan_ids: Vec<_> = vulkan_devices
+            .iter()
+            .map(|vulkan| (vulkan.ids_key, vulkan.version))
+            .collect();
+        let kgsl =
+            crate::container_compat::gpu::KgslGpuBackend::discover(&mut gpus, &vulkan_ids, || {
+                unsafe {
+                    run_forked(|| Ok(crate::container_compat::gpu::probe_opengl_surfaceless()))
+                }
+                .unwrap_or_else(|e| {
+                    log::warn!("Failed to get surfaceless OpenGL information: {}", e);
+                    None
+                })
+            });
+
         Self {
             gpu_list,
             devices,
             gpus,
             proc_refresh_counter: 2, // Start at 2 so that the first increment will refresh processes
+            kgsl,
         }
     }
 
     fn refresh(&mut self) {
+        self.kgsl.refresh(&mut self.gpus);
+
         let mut gpu_list = self.gpu_list.write().unwrap();
         let gpu_list = gpu_list.deref_mut();
 

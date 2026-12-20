@@ -511,6 +511,8 @@ async fn update_battery(
         }
     }
 
+    crate::container_compat::battery::normalize_battery(battery);
+
     true
 }
 
