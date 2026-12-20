@@ -1,3 +1,3 @@
 [submodule "platform-linux/crates/app-rummage"]
 	path = platform-linux/crates/app-rummage
-	url = ../app-detection.git
+	url = https://gitlab.com/mission-center-devs/app-detection.git

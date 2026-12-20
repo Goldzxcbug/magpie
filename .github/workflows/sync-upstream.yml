@@ -1,0 +1,45 @@
+name: Sync Upstream GitLab
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch and push upstream branch and tags
+        run: |
+          git remote add upstream https://gitlab.com/mission-center-devs/gng.git
+          git fetch upstream main --tags
+          git push origin refs/remotes/upstream/main:refs/heads/upstream --force
+          git push origin --tags
+
+      - name: Open sync PR when upstream is ahead of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main upstream
+          AHEAD=$(git rev-list --count origin/main..origin/upstream)
+          echo "Upstream is ahead of main by ${AHEAD} commit(s)."
+          if [ "${AHEAD}" -gt 0 ]; then
+            EXISTING=$(gh pr list --base main --head upstream --state open --json number --jq 'length')
+            if [ "${EXISTING}" -eq 0 ]; then
+              gh pr create \
+                --base main \
+                --head upstream \
+                --title "chore: sync upstream commits from GitLab" \
+                --body "Automated sync from https://gitlab.com/mission-center-devs/gng (${AHEAD} new commit(s))." \
+                || echo "Skipping PR creation (enable 'Allow GitHub Actions to create and approve pull requests' in Settings -> Actions if desired)."
+            fi
+          fi
