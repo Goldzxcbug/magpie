@@ -32,6 +32,9 @@ pub fn info() -> [Option<u64>; 5] {
         for cache in caches.iter_mut().skip(1) {
             *cache = cache.map(|size| size * 1024);
         }
+        if caches[1..].iter().all(Option::is_none) {
+            return crate::container_compat::cpu::fallback_cache_info();
+        }
         caches
     }
 

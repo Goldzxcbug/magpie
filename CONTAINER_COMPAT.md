@@ -13,10 +13,14 @@ upstream merges remain clean:
 
 - **CPU (`container_compat/cpu.rs`, `thermal.rs`)**: Resolves SoC/ARM names via
   `/sys/devices/soc0` and `/proc/cpuinfo` (including Qualcomm Snapdragon 8 Elite /
-  Oryon), reads max policy frequency when `base_frequency` is absent, and reads
-  CPU temperatures from `/sys/class/thermal/thermal_zone*` when `hwmon` is empty.
+  Oryon), reads max policy frequency when `base_frequency` is absent, reads CPU
+  temperatures from `/sys/class/thermal/thermal_zone*` when `hwmon` is empty, and
+  adds two-tier CPU cache size fallback (Device Tree `i-cache-size`/`d-cache-size`/
+  `cache-size` followed by verified SoC+topology specs when sysfs `size` is absent).
 - **Memory (`container_compat/memory.rs`)**: Reads DDR/RAM temperature from
-  `/sys/class/thermal/thermal_zone*` (`ddr*`/`dram*`) as fallback.
+  `/sys/class/thermal/thermal_zone*` (`ddr*`/`dram*`) and falls back to kernel
+  DDR clock (`bus_dcvs/DDR` / `devfreq`) + Device Tree `ddr_device_type` for
+  on-board memory speed, type, form factor, and slot count when DMI is absent.
 - **GPU (`container_compat/gpu.rs`)**: Adds Qualcomm KGSL (`/sys/class/kgsl/kgsl-*`)
   detection for Adreno GPUs with live utilization, clock/max clock, temperature,
   Vulkan version matching, and surfaceless/default-display EGL OpenGL probing.

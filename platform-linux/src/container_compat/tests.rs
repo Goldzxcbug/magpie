@@ -26,13 +26,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use magpie_platform::battery::Battery;
 use magpie_platform::disks::{Disk, DiskKind};
 use magpie_platform::gpus::{ApiVersion, Gpu, OpenGLVariant};
+use magpie_platform::memory::MemoryDevice;
 use magpie_platform::network::{ConnectionKind, ConnectionState};
 use magpie_platform::npus::{Npu, NpuPowerState};
 
 use super::battery::normalize_battery_in;
-use super::cpu::{base_freq_khz_in, resolve_name_in};
+use super::cpu::{base_freq_khz_in, fallback_cache_info_in, resolve_name_in};
 use super::disks::SysfsDiskFallback;
 use super::gpu::{format_adreno_model, KgslGpuBackend};
+use super::memory::fallback_memory_devices_in;
 use super::network::{parse_qcom_connect_info, IfaceAddresses, SysfsNetworkFallback};
 use super::npu::append_fallback_npus_in;
 use super::thermal::{cpu_temperature_c_in, gpu_temperature_c_in, memory_temperature_milli_k_in};
@@ -63,6 +65,14 @@ impl TempTree {
             std::fs::create_dir_all(parent).unwrap();
         }
         std::fs::write(p, content).unwrap();
+    }
+
+    fn write_bytes(&self, rel: &str, bytes: &[u8]) {
+        let p = self.0.join(rel);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(p, bytes).unwrap();
     }
 }
 
@@ -190,14 +200,14 @@ fn kgsl_gpu_discovers_adreno_830_and_refreshes_metrics() {
     assert_eq!(gpu.opengl_version, Some(gl_ver));
     assert_eq!(gpu.opengl_variant, Some(OpenGLVariant::OpenGl as i32));
 
-    // Update dynamic values and verify refresh
+    // Update dynamic values and verify fractional utilization rounds to integer percent
     tree.write("kgsl/kgsl-3d0/clock_mhz", "900\n");
-    tree.write("kgsl/kgsl-3d0/gpubusy", "5000 10000\n");
+    tree.write("kgsl/kgsl-3d0/gpubusy", "12751 100000\n");
     backend.refresh_with_thermal(&mut gpus, &tree.path().join("thermal"));
 
     let gpu = gpus.get("3d00000.qcom,kgsl-3d0").unwrap();
     assert_eq!(gpu.clock_speed_mhz, Some(900));
-    assert_eq!(gpu.utilization_percent, Some(50.0));
+    assert_eq!(gpu.utilization_percent, Some(13.0));
     assert_eq!(format_adreno_model("Adreno830v2"), "Qualcomm Adreno 830");
 }
 
@@ -241,6 +251,12 @@ fn disk_fallback_detects_ufs_and_container_loop_root_and_filters_boot_luns() {
     // Tiny 8 MiB unmounted boot LUN sdb -> should be filtered out
     tree.write("block/sdb/size", "16384\n");
     tree.write("block/sdb/queue/rotational", "0\n");
+
+    // Tiny 12 MiB partitioned firmware LUN sdd -> should also be filtered out
+    tree.write("block/sdd/size", "24576\n");
+    tree.write("block/sdd/queue/rotational", "0\n");
+    tree.write("block/sdd/sdd1/size", "4096\n");
+    tree.write("block/sdd/sdd2/size", "4096\n");
 
     // Loop57 backing container root `/` (40 GiB) -> should be included as system disk
     tree.write("block/loop57/size", "83886080\n");
@@ -426,4 +442,98 @@ fn npu_fallback_detects_qualcomm_cdsp_remoteproc() {
         Some("Qualcomm Hexagon NPU (SM8750P)")
     );
     assert_eq!(npu.power_state(), NpuPowerState::Active);
+}
+
+#[test]
+fn memory_fallback_reads_qcom_bus_dcvs_and_dt_lpddr5x() {
+    let tree = TempTree::new("mem-devices");
+    tree.write("bus_dcvs/DDR/hw_max_freq", "4761000\n");
+    tree.write_bytes("dt/memory/ddr_device_type", &8u32.to_be_bytes());
+    tree.write("meminfo", "MemTotal:       9437184 kB\nMemFree: 1000 kB\n");
+
+    let mut devices: Vec<MemoryDevice> = Vec::new();
+    let max_devices = fallback_memory_devices_in(
+        &mut devices,
+        &tree.path().join("bus_dcvs/DDR"),
+        &tree.path().join("devfreq"),
+        &tree.path().join("dt"),
+        &tree.path().join("meminfo"),
+    );
+
+    assert_eq!(max_devices, 1);
+    assert_eq!(devices.len(), 1);
+    let dev = &devices[0];
+    assert_eq!(dev.speed, 9522);
+    assert_eq!(dev.ram_type, "LPDDR5X");
+    assert_eq!(dev.form_factor, "Row of Chips");
+    assert_eq!(dev.locator, "SoC On-Board");
+    assert_eq!(dev.size, 9_437_184 * 1024);
+
+    // Without any DDR hardware metadata (e.g. generic DMI-less container), do not fabricate devices
+    let empty_tree = TempTree::new("mem-empty");
+    empty_tree.write("meminfo", "MemTotal:       9437184 kB\n");
+    let mut empty_devices = Vec::new();
+    let empty_max = fallback_memory_devices_in(
+        &mut empty_devices,
+        &empty_tree.path().join("bus_dcvs/DDR"),
+        &empty_tree.path().join("devfreq"),
+        &empty_tree.path().join("dt"),
+        &empty_tree.path().join("meminfo"),
+    );
+    assert_eq!(empty_max, 0);
+    assert!(empty_devices.is_empty());
+}
+
+#[test]
+fn cpu_cache_fallback_parses_device_tree_and_falls_back_to_sm8750_topology() {
+    // Tier 1: Device Tree with shared L2 phandle (2 cores sharing one 1 MiB L2 + 64K/64K L1 each)
+    let dt_tree = TempTree::new("cache-dt");
+    dt_tree.write_bytes("dt/cpus/cpu@0/i-cache-size", &(64u32 * 1024).to_be_bytes());
+    dt_tree.write_bytes("dt/cpus/cpu@0/d-cache-size", &(64u32 * 1024).to_be_bytes());
+    dt_tree.write_bytes("dt/cpus/cpu@0/next-level-cache", &0x42u32.to_be_bytes());
+    dt_tree.write_bytes("dt/cpus/cpu@1/i-cache-size", &(64u32 * 1024).to_be_bytes());
+    dt_tree.write_bytes("dt/cpus/cpu@1/d-cache-size", &(64u32 * 1024).to_be_bytes());
+    dt_tree.write_bytes("dt/cpus/cpu@1/next-level-cache", &0x42u32.to_be_bytes());
+    dt_tree.write_bytes("dt/cpus/l2-cache0/phandle", &0x42u32.to_be_bytes());
+    dt_tree.write_bytes("dt/cpus/l2-cache0/cache-level", &2u32.to_be_bytes());
+    dt_tree.write_bytes(
+        "dt/cpus/l2-cache0/cache-size",
+        &(1024u32 * 1024).to_be_bytes(),
+    );
+
+    let dt_caches = fallback_cache_info_in(
+        &dt_tree.path().join("dt/cpus"),
+        &dt_tree.path().join("soc0"),
+        &dt_tree.path().join("sys_cpu"),
+    );
+    assert_eq!(dt_caches[1], Some(256 * 1024));
+    assert_eq!(dt_caches[2], Some(1024 * 1024));
+    assert_eq!(dt_caches[3], None);
+
+    // Tier 2: SM8750P where DT has no cache-size -> resolve from soc0 + L2 shared_cpu_list
+    let soc_tree = TempTree::new("cache-sm8750");
+    soc_tree.write("soc0/chip_id", "SM8750P\n");
+    for cpu in 0..6 {
+        soc_tree.write(&format!("sys_cpu/cpu{cpu}/cache/index2/level"), "2\n");
+        soc_tree.write(
+            &format!("sys_cpu/cpu{cpu}/cache/index2/shared_cpu_list"),
+            "0-5\n",
+        );
+    }
+    for cpu in 6..8 {
+        soc_tree.write(&format!("sys_cpu/cpu{cpu}/cache/index2/level"), "2\n");
+        soc_tree.write(
+            &format!("sys_cpu/cpu{cpu}/cache/index2/shared_cpu_list"),
+            "6-7\n",
+        );
+    }
+
+    let soc_caches = fallback_cache_info_in(
+        &soc_tree.path().join("dt/cpus"),
+        &soc_tree.path().join("soc0"),
+        &soc_tree.path().join("sys_cpu"),
+    );
+    assert_eq!(soc_caches[1], Some(1344 * 1024)); // 1.31 MiB
+    assert_eq!(soc_caches[2], Some(24 * 1024 * 1024)); // 24 MiB
+    assert_eq!(soc_caches[3], None); // No CPU L3
 }

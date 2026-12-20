@@ -402,8 +402,12 @@ impl magpie_platform::memory::MemoryCache for MemoryCache {
         Self: Sized,
     {
         let mut devices = Vec::new();
+        let mut max_devices = read_memory_device_info(&mut devices);
+        if devices.is_empty() {
+            max_devices = crate::container_compat::memory::fallback_memory_devices(&mut devices);
+        }
         let memory = Memory {
-            max_devices: read_memory_device_info(&mut devices),
+            max_devices,
             ..Memory::default()
         };
 

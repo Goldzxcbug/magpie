@@ -224,8 +224,8 @@ pub(crate) fn format_adreno_model(raw: &str) -> String {
 }
 
 fn read_kgsl_utilization(sysfs_dir: &Path) -> Option<f32> {
-    // Prefer `gpubusy` ("<busy_us> <total_us>") when total > 0 for fractional precision;
-    // fall back to `gpu_busy_percentage` ("0 %").
+    // Prefer `gpubusy` ("<busy_us> <total_us>") when total > 0;
+    // fall back to `gpu_busy_percentage` ("0 %"). Rounded to whole percent to match nvtop.
     if let Some(raw) = read_trimmed(&sysfs_dir.join("gpubusy")) {
         let mut parts = raw.split_whitespace();
         if let (Some(busy), Some(total)) = (
@@ -233,7 +233,11 @@ fn read_kgsl_utilization(sysfs_dir: &Path) -> Option<f32> {
             parts.next().and_then(|v| v.parse::<u64>().ok()),
         ) {
             if total > 0 {
-                return Some(((busy as f32 / total as f32) * 100.0).clamp(0.0, 100.0));
+                return Some(
+                    ((busy as f32 / total as f32) * 100.0)
+                        .clamp(0.0, 100.0)
+                        .round(),
+                );
             }
         }
     }
@@ -241,7 +245,7 @@ fn read_kgsl_utilization(sysfs_dir: &Path) -> Option<f32> {
     if let Some(raw) = read_trimmed(&sysfs_dir.join("gpu_busy_percentage")) {
         let cleaned = raw.trim_end_matches('%').trim();
         if let Ok(pct) = cleaned.parse::<f32>() {
-            return Some(pct.clamp(0.0, 100.0));
+            return Some(pct.clamp(0.0, 100.0).round());
         }
     }
 

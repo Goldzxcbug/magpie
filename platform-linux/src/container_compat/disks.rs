@@ -223,10 +223,10 @@ impl SysfsDiskFallback {
                 }
             }
 
-            // Skip tiny unmounted, unpartitioned raw boot LUNs (e.g. 8 MiB UFS boot LUNs sdb/sdc).
+            // Skip tiny unmounted boot/firmware LUNs (e.g. 8-12 MiB UFS boot LUNs sdb/sdc/sdd),
+            // even when they carry small Android firmware partitions.
             if !is_root_backing_device
                 && capacity_bytes < MIN_UNMOUNTED_RAW_LUN_BYTES
-                && child_parts.is_empty()
                 && matching_mounts.is_empty()
             {
                 continue;
